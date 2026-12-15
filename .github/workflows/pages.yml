@@ -29,6 +29,19 @@ jobs:
           tar -xzf browser-release.tar.gz -C ../site
           test -f ../site/index.html
           test -f ../site/source.tar.gz
+      - name: Apply verified UI update
+        run: |
+          cd release
+          cat ui-part-* > ui-update.tar.gz
+          sha256sum --check UI-SHA256SUMS
+          mkdir -p ../update ../corresponding-source
+          tar -xzf ui-update.tar.gz -C ../update
+          mv ../site/assets ../previous-assets
+          cp -a ../update/web/. ../site/
+          tar -xzf ../site/source.tar.gz -C ../corresponding-source
+          cp -a ../update/source/. ../corresponding-source/
+          tar -czf ../site/source.tar.gz -C ../corresponding-source .
+          test -d ../site/assets
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
