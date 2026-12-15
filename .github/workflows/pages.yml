@@ -2,7 +2,7 @@ name: Publish browser game
 on:
   push:
     branches: [main]
-    paths: ['release/**']
+    paths: ['release/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,6 +45,11 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+          name: pages-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Wait for Pages artifact indexing
+        run: sleep 10
       - name: Publish
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: pages-${{ github.run_id }}-${{ github.run_attempt }}
