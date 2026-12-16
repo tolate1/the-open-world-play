@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: the-open-world-friends
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: bash online/extract-source.sh && cd .online-source && npm ci --include=dev --no-audit --no-fund && npm run build
+    startCommand: cd .online-source && SERVER_PORT="$PORT" node --import tsx server/main.ts
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: 24.14.0
+      - key: NODE_ENV
+        value: production
+      - key: DEMO_PAYMENTS
+        value: "0"
+      - key: PUBLIC_URL
+        value: https://tolate1.github.io/the-open-world-play

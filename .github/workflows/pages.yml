@@ -42,6 +42,24 @@ jobs:
           cp -a ../update/source/. ../corresponding-source/
           tar -czf ../site/source.tar.gz -C ../corresponding-source .
           test -d ../site/assets
+      - uses: actions/setup-node@v4
+        if: ${{ vars.VITE_GAME_WS_URL != '' }}
+        with:
+          node-version: '24'
+      - name: Connect Pages to the verified multiplayer server
+        if: ${{ vars.VITE_GAME_WS_URL != '' }}
+        env:
+          VITE_GAME_WS_URL: ${{ vars.VITE_GAME_WS_URL }}
+        run: |
+          node --input-type=module -e 'const u = new URL(process.env.VITE_GAME_WS_URL); if (u.protocol !== "wss:" || u.pathname !== "/ws" || u.username || u.password || u.search || u.hash) process.exit(1); console.log("WebSocket endpoint configured")'
+          health_url="${VITE_GAME_WS_URL/wss:/https:}"
+          curl --fail --silent --show-error --max-time 120 --retry 2 "${health_url%/ws}/health" | jq -e '.ok == true'
+          cd corresponding-source
+          npm ci --no-audit --no-fund
+          npx tsc --noEmit
+          npx vite build --mode sites --base=/the-open-world-play/
+          rm -rf ../site/assets
+          cp -a dist/. ../site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
