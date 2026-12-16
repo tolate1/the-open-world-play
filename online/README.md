@@ -20,3 +20,7 @@ cd .online-source
 npm ci --include=dev
 node --import tsx online/smoke.mjs wss://YOUR-SERVER/ws
 ```
+
+## Railway Free (без карты)
+
+Создайте сервис из этого репозитория в Railway. Dockerfile в корне автоматически собирает совместимый игровой сервер. В Settings задайте Healthcheck Path `/health`, затем Networking → Generate Domain. Платный план и платные дополнения не нужны. При исчерпании бесплатного лимита сервис останавливается; при простое может засыпать. Сгенерированный адрес подключается к Pages по инструкции выше.
