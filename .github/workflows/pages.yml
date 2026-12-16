@@ -2,7 +2,7 @@ name: Publish browser game
 on:
   push:
     branches: [main]
-    paths: ['release/**', '.github/workflows/pages.yml']
+    paths: ['release/**', 'online/pages-*', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,18 +42,40 @@ jobs:
           cp -a ../update/source/. ../corresponding-source/
           tar -czf ../site/source.tar.gz -C ../corresponding-source .
           test -d ../site/assets
+      - name: Read multiplayer connection
+        id: multiplayer
+        env:
+          CUSTOM_WS: ${{ vars.VITE_GAME_WS_URL }}
+        run: |
+          ws="$CUSTOM_WS"
+          guest=0
+          if test -s online/pages-endpoint.txt; then
+            read -r ws < online/pages-endpoint.txt
+            guest=1
+          fi
+          if test -n "$ws"; then
+            [[ "$ws" =~ ^wss://[a-zA-Z0-9.-]+(:[0-9]+)?/ws$ ]]
+          fi
+          printf 'ws=%s\nguest=%s\n' "$ws" "$guest" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
-        if: ${{ vars.VITE_GAME_WS_URL != '' }}
+        if: ${{ steps.multiplayer.outputs.ws != '' }}
         with:
           node-version: '24'
       - name: Connect Pages to the verified multiplayer server
-        if: ${{ vars.VITE_GAME_WS_URL != '' }}
+        if: ${{ steps.multiplayer.outputs.ws != '' }}
         env:
-          VITE_GAME_WS_URL: ${{ vars.VITE_GAME_WS_URL }}
+          VITE_GAME_WS_URL: ${{ steps.multiplayer.outputs.ws }}
+          VITE_GAME_GUEST_ONLY: ${{ steps.multiplayer.outputs.guest }}
         run: |
           node --input-type=module -e 'const u = new URL(process.env.VITE_GAME_WS_URL); if (u.protocol !== "wss:" || u.pathname !== "/ws" || u.username || u.password || u.search || u.hash) process.exit(1); console.log("WebSocket endpoint configured")'
           health_url="${VITE_GAME_WS_URL/wss:/https:}"
           curl --fail --silent --show-error --max-time 120 --retry 2 "${health_url%/ws}/health" | jq -e '.ok == true'
+          cp online/pages-client.mjs corresponding-source/pages-client.mjs
+          (
+            cd corresponding-source
+            node pages-client.mjs
+          )
+          tar -czf site/source.tar.gz -C corresponding-source .
           cd corresponding-source
           npm ci --no-audit --no-fund
           npx tsc --noEmit
