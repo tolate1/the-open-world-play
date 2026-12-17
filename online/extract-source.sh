@@ -61,3 +61,4 @@ cat "$root"/online/pages-finished-audio-part-* > "$work/pages-finished-audio.tar
 (cd "$work"; sed "s@online/@@" "$root/online/pages-finished-audio.sha256" | sha256sum --check)
 tar -xzf "$work/pages-finished-audio.tar.gz" -C "$target"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-finished-update.diff"
+GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-naval-tracer.diff"

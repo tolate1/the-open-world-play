@@ -1,0 +1,232 @@
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -323,8 +323,8 @@
+     }
+     this.r.world.tickMs = 100 / Math.max(1, this.s.speed);
+     if (sim.fx.length) {
+-      this.r.addFx(sim.fx);
+-      for (const f of sim.fx) this.fxSound(f);
++      const impactDelays = this.r.addFx(sim.fx);
++      for (const [index, f] of sim.fx.entries()) this.fxSound(f, impactDelays[index]);
+       sim.fx.length = 0;
+     }
+     if (sim.structDirty) sim.structDirty = false;
+@@ -371,7 +371,7 @@
+   }
+ 
+   /** Sounds of world events, quieter the further off-screen they happen. */
+-  private fxSound(f: import("../core/types").Fx): void {
++  private fxSound(f: import("../core/types").Fx, impactDelay = 0): void {
+     const sim = this.s.sim;
+     let x = 0;
+     let y = 0;
+@@ -434,7 +434,18 @@
+         } else if (!f.capture) sfx("cannon", near * 0.9);
+         break;
+       case "sink":
+-        sfx("naval-sink", near);
++        if (impactDelay > 0) {
++          const id = window.setTimeout(() => {
++            this.launchSounds.delete(id);
++            if (!document.hidden) {
++              const [tx, ty] = this.r.toScreen(f.x, f.y);
++              const offX = Math.max(0, -tx, tx - this.r.vw) / this.r.vw;
++              const offY = Math.max(0, -ty, ty - this.r.vh) / this.r.vh;
++              sfx("naval-sink", Math.max(0, 1 - Math.hypot(offX, offY) * 1.5));
++            }
++          }, impactDelay);
++          this.launchSounds.add(id);
++        } else sfx("naval-sink", near);
+         break;
+       case "build":
+       case "prism_build":
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1,3 +1,4 @@
++import { navalTracerMs } from "../naval-tracer";
+ import { uiCanvasFont } from "../typography";
+ // Everything that moves on the map: smooth unit interpolation, structures with live parts, ships,
+ // trains, missiles, wakes, smoke, explosions, interceptors, shields, conquest glow, camera shake.
+@@ -29,7 +30,7 @@
+ }
+ 
+ interface Burst {
+-  kind: "tesla" | "meteor" | "finish" | "nuke" | "interceptor" | "shock" | "flashring" | "split" | "tracer" | "beam" | "orbital_beam" | "dome_break" | "signal" | "loss" | "gain" | "eruption" | "rift";
++  kind: "tesla" | "meteor" | "finish" | "nuke" | "interceptor" | "shock" | "flashring" | "split" | "tracer" | "naval-tracer" | "naval-splash" | "beam" | "orbital_beam" | "dome_break" | "signal" | "loss" | "gain" | "eruption" | "rift";
+   x: number;
+   y: number;
+   r: number;
+@@ -153,7 +154,7 @@
+ 
+   private readonly tacticalRings: { tile: number; r: number; tint: string; until: number; born: number }[] = [];
+ 
+-  event(f: Fx, now: number, prismBuild = false): void {
++  event(f: Fx, now: number, prismBuild = false, impactDelay = 0): void {
+     const P = this.parts;
+     const sim = this.sim;
+     switch (f.k) {
+@@ -269,19 +270,16 @@
+         }
+         P.add(f.x0, f.y0, 0, 0, 0.18, 0.8, 4, FX.fireHot(), Blend.Add, 1, 0, 5);
+         P.add(f.x0, f.y0, 0, 0, 1.2, 0.6, 1.5, FX.smokeLight(), Blend.Normal, 0.6, 0, 3);
+-        this.bursts.push({ kind: "tracer", x: f.x1, y: f.y1, r: 1, t0: now, dur: 320, sx: f.x0, sy: f.y0 });
+-        this.bursts.push({ kind: "flashring", x: f.x1, y: f.y1, r: 1, t0: now + 320, dur: 1, sx: f.x0, sy: f.y0 });
++        const duration = f.artillery ? 320 : navalTracerMs(Math.hypot(f.x1 - f.x0, f.y1 - f.y0));
++        this.bursts.push({ kind: f.artillery ? "tracer" : "naval-tracer", x: f.x1, y: f.y1, r: 1,
++          t0: now, dur: duration, sx: f.x0, sy: f.y0 });
++        this.bursts.push({ kind: "flashring", x: f.x1, y: f.y1, r: 1, t0: now + duration, dur: 1, sx: f.x0, sy: f.y0 });
+         break;
+       }
+       case "sink":
+-        this.ghostAt(f.x, f.y, now, false);
+-        for (let i = 0; i < 26; i++) {
+-          const a = Math.random() * TAU;
+-          const sp = 2 + Math.random() * 6;
+-          P.add(f.x, f.y, Math.cos(a) * sp, Math.sin(a) * sp, 0.8 + Math.random() * 0.6, 0.35, 0.8, FX.foam(), Blend.Normal, 1, 2.5, 2);
+-        }
+-        P.add(f.x, f.y, 0, 0, 0.4, 1, 6, FX.fire(), Blend.Add, 0.9, 0, 6);
+-        for (let i = 0; i < 6; i++) P.add(f.x, f.y, (Math.random() - 0.5) * 2, -1 - Math.random(), 2.5, 0.8, 1.2, FX.smoke(), Blend.Normal, 0.6, 0.2, 3);
++        this.ghostAt(f.x, f.y, now + impactDelay, false);
++        if (impactDelay > 0) this.bursts.push({ kind: "naval-splash", x: f.x, y: f.y, r: 0, t0: now + impactDelay, dur: 1 });
++        else this.splashParticles(f.x, f.y);
+         break;
+       case "loot":
+         for (let i = 0; i < 18; i++) {
+@@ -342,6 +340,17 @@
+     }
+   }
+ 
++  private splashParticles(x: number, y: number): void {
++    const P = this.parts;
++        for (let i = 0; i < 26; i++) {
++          const a = Math.random() * TAU;
++          const sp = 2 + Math.random() * 6;
++          P.add(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.8 + Math.random() * 0.6, 0.35, 0.8, FX.foam(), Blend.Normal, 1, 2.5, 2);
++        }
++        P.add(x, y, 0, 0, 0.4, 1, 6, FX.fire(), Blend.Add, 0.9, 0, 6);
++        for (let i = 0; i < 6; i++) P.add(x, y, (Math.random() - 0.5) * 2, -1 - Math.random(), 2.5, 0.8, 1.2, FX.smoke(), Blend.Normal, 0.6, 0.2, 3);
++  }
++
+   private ghostAt(x: number, y: number, now: number, loot: boolean): void {
+     let best: Unit | null = null;
+     let bd = 4;
+@@ -363,7 +372,7 @@
+     const keep: Ghost[] = [];
+     for (const g of this.ghosts) {
+       const dur = g.loot ? 900 : 1700;
+-      const k = (now - g.t0) / dur;
++      const k = Math.max(0, (now - g.t0) / dur);
+       if (k >= 1) continue;
+       keep.push(g);
+       const [sx, sy] = v.toScreen(g.x, g.y);
+@@ -382,7 +391,7 @@
+       else if (g.kind === R.U_TRADE) drawTrade(ctx, 0, 0, g.ang + tilt, TRADE_LENGTH, g.color, 0, g.seed);
+       else drawTransport(ctx, 0, 0, g.ang + tilt, TRANSPORT_LENGTH, g.color, 0, false);
+       ctx.restore();
+-      if (!g.loot && Math.random() < 0.35) this.parts.add(g.x + (Math.random() - 0.5) * 2, g.y + (Math.random() - 0.5) * 2, 0, 0, 0.7, 0.25, 0.5, FX.foam(), Blend.Normal, 0.8, 0, 1.5);
++      if (now >= g.t0 && !g.loot && Math.random() < 0.35) this.parts.add(g.x + (Math.random() - 0.5) * 2, g.y + (Math.random() - 0.5) * 2, 0, 0, 0.7, 0.25, 0.5, FX.foam(), Blend.Normal, 0.8, 0, 1.5);
+     }
+     this.ghosts = keep;
+   }
+@@ -1560,7 +1569,7 @@
+         continue;
+       }
+       const k = age / b.dur;
+-      if (k >= 1 && b.kind !== "flashring") continue;
++      if (k >= 1 && b.kind !== "flashring" && b.kind !== "naval-splash") continue;
+       const [sx, sy] = v.toScreen(b.x, b.y);
+       if (b.kind === "loss") {
+         keep.push(b);
+@@ -1789,6 +1798,22 @@
+           for (let i = 0; i < 8; i++) P.add(b.x, b.y, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, 2, 1, 1.5, FX.smokeLight(), Blend.Normal, 0.6, 0.5, 4);
+           this.bursts.push({ kind: "shock", x: b.x, y: b.y, r: 8, t0: now, dur: 450 });
+         }
++      } else if (b.kind === "naval-splash") {
++        this.splashParticles(b.x, b.y);
++      } else if (b.kind === "naval-tracer") {
++        keep.push(b);
++        const [ox, oy] = v.toScreen(b.sx!, b.sy!);
++        const dx = sx - ox, dy = sy - oy, distance = Math.hypot(dx, dy);
++        const px = ox + dx * k, py = oy + dy * k;
++        const tail = Math.min(6, distance * k), along = distance > 0 ? tail / distance : 0;
++        ctx.save();
++        ctx.strokeStyle = "#ffd381aa";
++        ctx.lineWidth = 1.65;
++        ctx.lineCap = "round";
++        ctx.beginPath(); ctx.moveTo(px - dx * along, py - dy * along); ctx.lineTo(px, py); ctx.stroke();
++        ctx.fillStyle = "#ffe6b4";
++        ctx.fillRect(px - 1.7, py - 1.7, 3.4, 3.4);
++        ctx.restore();
+       } else if (b.kind === "tracer") {
+         keep.push(b);
+         const [ox, oy] = v.toScreen(b.sx!, b.sy!);
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -1,3 +1,4 @@
++import { pairedSinkDelays } from "./naval-tracer";
+ import { uiCanvasFont } from "./typography";
+ import { paintWorldTerrain } from "./world-terrain-paint";
+ import { drawCampaignRivers, type CampaignVictoryMap } from "./campaign-victory-map";
+@@ -464,17 +465,19 @@
+     this.dirtyBox = [Infinity, Infinity, -1, -1];
+   }
+ 
+-  addFx(list: Fx[]): void {
++  addFx(list: Fx[]): number[] {
+     const now = performance.now();
+-    for (const fx of list) {
++    const impactDelays = pairedSinkDelays(list);
++    for (const [index, fx] of list.entries()) {
+       const prismBuild = fx.k === "build" && fx.placed && this.skinOf[fx.owner]?.light === "scorched";
+-      this.world.event(fx, now, prismBuild);
++      this.world.event(fx, now, prismBuild, impactDelays[index]);
+       this.testPollutionScene?.impact(fx,this.sim.tick);
+       if (fx.k === "trade" && this.sim.cfg.chaos)
+         (this.chaosSmog ??= new ChaosSmogRenderer()).arrival(fx.tile, this.sim.tick);
+       if (fx.k === "nuke" && this.sim.eclipseUntil > this.sim.tick)
+         (this.eclipseLights ??= new EclipseLightRenderer()).impact(fx, now);
+     }
++    return impactDelays;
+   }
+ 
+   previewTerritorySkin(id: string): void {
+--- /dev/null
++++ b/src/client/naval-tracer.ts
+@@ -0,0 +1,18 @@
++import type { Fx } from "../core/types";
++
++// Presentation timing only. Coordinates come from the already-resolved game effect.
++export function navalTracerMs(distance: number): number {
++  return Math.round(Math.max(240, Math.min(1150, (Number.isFinite(distance) ? distance : 0) * 28)));
++}
++
++export function pairedSinkDelays(events: readonly Fx[]): number[] {
++  const sinkDelays = events.map(() => 0);
++  // Sim emits shell then sink for the same resolved salvo. Never pair merchant boarding or artillery.
++  for (let i = 1; i < events.length; i++) {
++    const before = events[i - 1], current = events[i];
++    if (before.k !== "shell" || before.artillery || before.capture || current.k !== "sink") continue;
++    if (Math.hypot(current.x - before.x1, current.y - before.y1) <= .1)
++      sinkDelays[i] = navalTracerMs(Math.hypot(before.x1 - before.x0, before.y1 - before.y0));
++  }
++  return sinkDelays;
++}
+--- /dev/null
++++ b/tools/tow-naval-tracer-qa.ts
+@@ -0,0 +1,16 @@
++import assert from "node:assert/strict";
++import type { Fx } from "../src/core/types";
++import { navalTracerMs, pairedSinkDelays } from "../src/client/naval-tracer";
++
++const shot: Fx = {k:"shell",x0:10,y0:20,x1:30,y1:20};
++const impact: Fx = {k:"sink",x:30,y:20};
++assert.equal(navalTracerMs(20),560);
++assert.equal(navalTracerMs(25),700);
++assert.equal(navalTracerMs(0),240);
++assert.equal(navalTracerMs(130),1150);
++assert.deepEqual(pairedSinkDelays([shot,impact]),[0,560]);
++assert.deepEqual(pairedSinkDelays([{...shot,artillery:true},impact]),[0,0]);
++assert.deepEqual(pairedSinkDelays([{...shot,capture:true},impact]),[0,0]);
++assert.deepEqual(pairedSinkDelays([shot,{...impact,x:40}]),[0,0]);
++assert.deepEqual(pairedSinkDelays([impact]),[0]);
++console.log("Naval tracer timing: roughly 0.6s at mid-range; only matched naval sinks follow that timing.");
