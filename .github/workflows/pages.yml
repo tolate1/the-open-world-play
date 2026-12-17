@@ -48,6 +48,12 @@ jobs:
           sha256sum --check online/pages-match-assets.sha256
           tar -xzf online/pages-match-assets.tar.gz -C corresponding-source
           tar -czf site/source.tar.gz -C corresponding-source .
+      - name: Apply verified match fixes
+        run: |
+          cat online/pages-followup-part-* > online/pages-followup.tar.gz
+          sha256sum --check online/pages-followup.sha256
+          tar -xzf online/pages-followup.tar.gz -C corresponding-source
+          tar -czf site/source.tar.gz -C corresponding-source .
       - name: Read multiplayer connection
         id: multiplayer
         env:

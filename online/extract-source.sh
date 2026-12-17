@@ -21,3 +21,16 @@ mkdir "$work/update"
 tar -xzf "$work/source.tar.gz" -C "$target"
 tar -xzf "$work/ui-update.tar.gz" -C "$work/update"
 cp -a "$work/update/source/." "$target/"
+# Match patches contain both client and authoritative simulation source.
+# Verify each overlay before unpacking it, in the same order as Pages.
+for layer in match followup; do
+  checksum="online/pages-$layer.sha256"
+  if [[ "$layer" == match ]]; then checksum="online/pages-match-assets.sha256"; fi
+  (
+    cd "$root"
+    cat online/pages-"$layer"-part-* > "$work/pages-$layer.tar.gz"
+    expected="$(awk '{print $1}' "$checksum")"
+    printf '%s  %s\n' "$expected" "$work/pages-$layer.tar.gz" | sha256sum --check
+  )
+  tar -xzf "$work/pages-$layer.tar.gz" -C "$target"
+done
