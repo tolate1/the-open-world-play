@@ -1,0 +1,290 @@
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -1604,22 +1604,37 @@
+ 
+   private drawLabels(ctx: CanvasRenderingContext2D, compact: boolean): void {
+     const sim = this.sim;
+-    const s = this.scale;
+     if (++this.labelAge > 20) {
+       this.labelAge = 0;
+       this.labelPos.clear();
+     }
+-    const leader = sim.leaderboard()[0];
++    const leader = sim.leaderboard()[0]?.id;
++    const focused = sim.owner[this.landContactTile] || sim.owner[this.hoverTile] || 0;
++    const narrow = compact || this.vw <= 700;
++    const top = this.vw <= 790 && this.vh > 530 ? 120 : 66;
++    const bottom = this.vh - Math.max(6, this.bottomOcclusion);
++    const limit = Math.min(42, Math.max(5, Math.ceil(this.vw * (bottom - top) / 31200)));
++    const priority = (id: number, kind: number) =>
++      id === this.me ? 0 : id === leader ? 1 : kind === R.KIND_HUMAN ? 2 : id === focused ? 3 :
++      kind === R.KIND_TRIBE ? 5 : 4;
++    const candidates = sim.owners.filter(o => o.id && o.alive && o.tiles >= 12).sort((a, b) =>
++      priority(a.id, a.kind) - priority(b.id, b.kind) || b.tiles - a.tiles || a.id - b.id);
++    const occupied: { left: number; top: number; right: number; bottom: number }[] = [];
++    const now = this.world.reduceMotion ? 0 : performance.now();
++    ctx.save();
+     ctx.textAlign = "center";
+     ctx.textBaseline = "middle";
+     ctx.lineJoin = "round";
+-    for (const o of sim.owners) {
+-      if (o.id === 0 || !o.alive || o.tiles < 12) continue;
++    for (const o of candidates) {
++      if (occupied.length >= limit) break;
+       const tribe = o.kind === R.KIND_TRIBE;
+-      const relativeSize = Math.sqrt(o.tiles) * (tribe ? .15 : .2);
+-      // Zoom can declutter labels, but cannot resize the full name/flag/avatar stack.
+-      if (relativeSize * s < (tribe ? 7 : 6.5) && o.id !== this.me) continue;
+-      const size = relativeSize * 3;
++      const human = o.kind === R.KIND_HUMAN;
++      const keyLabel = o.id === this.me || o.id === leader;
++      const scale = Math.sqrt(o.tiles);
++      const footprint = scale * this.scale;
++      // Zoom reveals smaller places; it never scales the type or the badges.
++      if (!keyLabel && o.id !== focused && footprint < (human ? 11 : tribe ? 38 : 26)) continue;
++      if (tribe && o.id !== focused && this.scale < this.minScale * 1.55) continue;
+       let pos = this.labelPos.get(o.id);
+       if (!pos) {
+         const tile = compact ? this.compactLabelTiles[o.id - 1] : undefined;
+@@ -1627,104 +1642,147 @@
+           ? [sim.map.x(tile) + .5, sim.map.y(tile) + .5] : this.labelAnchor(o.id);
+         this.labelPos.set(o.id, pos);
+       }
+-      const p = this.visible(pos[0], pos[1], 140);
+-      if (!p) continue;
+-      const fs = Math.max(8, Math.min(size, compact ? 13 : tribe ? 22 : 48));
+-      const [x, y] = p;
+-      const nm = o.name.length > 22 ? o.name.slice(0, 21) + "…" : o.name;
+-      ctx.font = uiCanvasFont(`800 ${Math.round(fs)}px`);
+-      const tw = ctx.measureText(nm).width;
+-      const ny = y - fs * 0.32;
+-      // badges before the name: flag, then a round avatar for players
+-      const flag = o.flag ? this.flag(o.flag) : null;
++      const p = this.visible(pos[0], pos[1], 0);
++      if (!p || p[1] < top - 18 || p[1] > bottom + 12) continue;
++      const [anchorX, anchorY] = p;
++      const growth = Math.log1p(scale / 15);
++      const fs = tribe ? Math.min(13, Math.round(10 + growth * 1.4)) :
++        Math.min(narrow ? 22 : 27, Math.max(keyLabel ? 15 : 11, Math.round(10 + 4.5 * growth) + (keyLabel ? 2 : 0)));
++      const trFs = Math.max(9, Math.min(17, Math.round(fs * .66)));
++      const nameFont = uiCanvasFont(`800 ${fs}px`);
++      const countFont = uiCanvasFont(`700 ${trFs}px`);
++      ctx.font = nameFont;
++      const maxNameWidth = narrow ? 128 : 192;
++      let nm = o.name;
++      let tw = ctx.measureText(nm).width;
++      if (tw > maxNameWidth) {
++        const chars = Array.from(nm).slice(0, 24);
++        do {
++          nm = chars.join("") + "…";
++          tw = ctx.measureText(nm).width;
++          if (tw <= maxNameWidth) break;
++          chars.pop();
++        } while (chars.length);
++      }
++      const tr = R.formatTroops(o.troops);
++      ctx.font = countFont;
++      const troopWidth = ctx.measureText(tr).width;
++      const showRank = o.elo !== undefined && (human || keyLabel);
++      const showAvatar = !showRank && !tribe && (human || !!o.avatar && keyLabel);
++      const rankSize = showRank ? 15 : 0;
++      const avatarSize = showAvatar ? 14 : 0;
+       const flagFinish = finishFor("flag", o.loadout?.flag);
+-      const showAva = !compact && !tribe && fs >= 11;
+-      const ar = fs * 0.5;
+-      let left = x - tw / 2;
+-      if (o.elo !== undefined) {
+-        const badgeSize = Math.max(13, fs * 1.13);
+-        paintEloBadge(ctx, o.elo, left - fs * .18 - badgeSize / 2, ny, badgeSize, this.world.reduceMotion ? 0 : performance.now());
+-        left -= fs * .18 + badgeSize;
+-      } else if (showAva && (o.kind === R.KIND_HUMAN || o.avatar)) {
+-        const ax = left - ar - fs * 0.15;
++      const flagW = (o.flag || flagFinish?.rgb) && (human || keyLabel || !tribe && footprint >= 72 && this.scale > this.minScale * 1.35) ? 16 : 0;
++      const badgeWidth = (rankSize + avatarSize ? rankSize + avatarSize + 5 : 0) + (flagW ? flagW + 5 : 0);
++      const titleWidth = badgeWidth + tw;
++      const titleHeight = Math.max(fs * .65, showAvatar ? 9 : 0, 8);
++      const crownSize = o.id === leader && !tribe ? 14 : 0;
++      const machine = o.id === sim.machineOwner ? t("chaos_machine_mark") : "";
++      const traitor = sim.isTraitor(o.id);
++      const statusFont = uiCanvasFont("800 10px");
++      ctx.font = statusFont;
++      const machineWidth = machine ? ctx.measureText(machine).width + 12 : 0;
++      const halfWidth = Math.max(titleWidth, troopWidth, machineWidth, traitor ? ctx.measureText("ПРЕДАТЕЛЬ").width : 0) / 2 + 3;
++      const boundsTop = anchorY - fs * .26 - titleHeight - (crownSize ? 14 : 0) - (machine ? 19 : 0);
++      const boundsBottom = anchorY + fs * .35 + trFs * 1.32 + 4 + (traitor ? 14 : 0);
++      let x = anchorX, y = anchorY, placed = false;
++      // Never chase cleared land with labels. Only critical labels get a small second chance.
++      const xOffset = keyLabel ? Math.max(-16, Math.min(16, Math.min(this.vw - 6 - halfWidth, Math.max(6 + halfWidth, x)) - x)) : 0;
++      for (const dy of keyLabel ? [0, 16, -16, 28, -28] : [0]) {
++        const b = { left: x + xOffset - halfWidth, right: x + xOffset + halfWidth,
++          top: boundsTop + dy, bottom: boundsBottom + dy };
++        if (b.left < 6 || b.right > this.vw - 6 || b.top < top || b.bottom > bottom) continue;
++        if (occupied.some(q => b.left < q.right + 6 && b.right > q.left - 6 &&
++          b.top < q.bottom + 4 && b.bottom > q.top - 4)) continue;
++        occupied.push(b);
++        x += xOffset;
++        y += dy;
++        placed = true;
++        break;
++      }
++      if (!placed) continue;
++
++      const ny = y - fs * .26;
++      const ty = ny + fs * .61 + trFs * .52 + 2;
++      let badgeX = x - titleWidth / 2;
++      if (showRank) {
++        paintEloBadge(ctx, o.elo!, badgeX + rankSize / 2, ny, rankSize, now);
++        badgeX += rankSize + 5;
++      } else if (showAvatar) {
++        const ax = badgeX + avatarSize / 2;
++        const outline = `rgb(${o.color.join(",")})`;
+         ctx.fillStyle = "#1c1f26";
+         ctx.beginPath();
+-        ctx.arc(ax, ny, ar + 1.5, 0, Math.PI * 2);
++        ctx.arc(ax, ny, avatarSize / 2 + 1, 0, Math.PI * 2);
+         ctx.fill();
+-        const [r, g, b] = o.color;
+-        ctx.fillStyle = `rgb(${r},${g},${b})`;
++        ctx.fillStyle = outline;
+         ctx.beginPath();
+-        ctx.arc(ax, ny, ar, 0, Math.PI * 2);
++        ctx.arc(ax, ny, avatarSize / 2, 0, Math.PI * 2);
+         ctx.fill();
+         ctx.fillStyle = "#1c1f26";
+-        ctx.font = uiCanvasFont(`800 ${Math.round(fs * 0.55)}px`);
+-        ctx.fillText((o.avatar ?? o.name[0] ?? "?").toUpperCase(), ax, ny + 0.5);
+-        ctx.font = uiCanvasFont(`800 ${Math.round(fs)}px`);
+-        left = ax - ar;
+-      }
+-      if ((flag || flagFinish?.rgb) && showAva) {
+-        const fh = fs * 0.62;
+-        const fw = fh * 1.5;
+-        const x0 = left - fw - fs * .15;
++        ctx.font = statusFont;
++        ctx.fillText((o.avatar ?? o.name[0] ?? "?").toUpperCase(), ax, ny + .5, avatarSize - 2);
++        badgeX += avatarSize + 5;
++      }
++      if (flagW) {
++        const flag = o.flag ? this.flag(o.flag) : null;
++        const fh = flagW * 2 / 3;
+         if (flagFinish?.rgb) {
+-          const time = this.world.reduceMotion ? 0 : performance.now() / 1000;
+-          const gradient = ctx.createLinearGradient(x0, ny, x0 + fw, ny);
+-          for (const stop of [0, .33, .66, 1]) gradient.addColorStop(stop, finishColor(flagFinish, time, stop));
++          const gradient = ctx.createLinearGradient(badgeX, ny, badgeX + flagW, ny);
++          for (const stop of [0, .33, .66, 1]) gradient.addColorStop(stop, finishColor(flagFinish, now / 1000, stop));
+           ctx.fillStyle = gradient;
+-          ctx.fillRect(x0, ny - fh / 2, fw, fh);
+-        } else if (flag) ctx.drawImage(flag, x0, ny - fh / 2, fw, fh);
+-      }
+-      // the leader wears a crown
+-      if (!compact && leader && leader.id === o.id && !tribe) {
+-        const cw = fs * 0.9;
+-        const cy = ny - fs * 0.95;
++          ctx.fillRect(badgeX, ny - fh / 2, flagW, fh);
++        } else if (flag) ctx.drawImage(flag, badgeX, ny - fh / 2, flagW, fh);
++        badgeX += flagW + 5;
++      }
++      if (crownSize) {
++        const cw = crownSize;
++        const cy = ny - titleHeight - 6;
+         const crown = finishFor("crown", o.loadout?.crown);
+-        ctx.fillStyle = crown ? finishColor(crown, this.world.reduceMotion ? 0 : performance.now() / 1000) : "#ffcc00";
++        ctx.fillStyle = crown ? finishColor(crown, now / 1000) : "#ffcc00";
+         ctx.strokeStyle = "rgba(60,40,0,0.8)";
+-        ctx.lineWidth = Math.max(1, fs * 0.05);
++        ctx.lineWidth = 1.1;
+         ctx.beginPath();
+-        ctx.moveTo(x - cw / 2, cy + cw * 0.3);
+-        ctx.lineTo(x - cw / 2, cy - cw * 0.2);
+-        ctx.lineTo(x - cw / 4, cy + cw * 0.05);
+-        ctx.lineTo(x, cy - cw * 0.3);
+-        ctx.lineTo(x + cw / 4, cy + cw * 0.05);
+-        ctx.lineTo(x + cw / 2, cy - cw * 0.2);
+-        ctx.lineTo(x + cw / 2, cy + cw * 0.3);
++        ctx.moveTo(x - cw / 2, cy + cw * .3);
++        ctx.lineTo(x - cw / 2, cy - cw * .2);
++        ctx.lineTo(x - cw / 4, cy + cw * .05);
++        ctx.lineTo(x, cy - cw * .3);
++        ctx.lineTo(x + cw / 4, cy + cw * .05);
++        ctx.lineTo(x + cw / 2, cy - cw * .2);
++        ctx.lineTo(x + cw / 2, cy + cw * .3);
+         ctx.closePath();
+         ctx.fill();
+         ctx.stroke();
+       }
+-      ctx.lineWidth = Math.max(2.5, fs / 4.5);
++      ctx.font = nameFont;
++      ctx.lineWidth = Math.max(2, Math.min(4.2, fs * .155));
+       ctx.strokeStyle = `rgb(${o.color.join(",")})`;
+-      ctx.strokeText(nm, x, ny);
+       ctx.fillStyle = "#121015";
+-      ctx.fillText(nm, x, ny);
+-      const ty = y + fs * 0.6;
+-      ctx.font = uiCanvasFont(`700 ${Math.round(fs * 0.72)}px`);
+-      const tr = R.formatTroops(o.troops);
+-      ctx.lineWidth = Math.max(2, fs / 6);
++      ctx.strokeText(nm, badgeX + tw / 2, ny);
++      ctx.fillText(nm, badgeX + tw / 2, ny);
++      ctx.font = countFont;
++      ctx.lineWidth = Math.max(1.8, trFs * .16);
+       ctx.strokeText(tr, x, ty);
+-      ctx.fillStyle = "#121015";
+       ctx.fillText(tr, x, ty);
+-      if (o.id === sim.machineOwner) {
+-        const label = t("chaos_machine_mark");
+-        const top = ny - fs * (leader?.id === o.id ? 1.85 : 1.05);
+-        ctx.font = uiCanvasFont("800 10px");
+-        const width = ctx.measureText(label).width + 12;
++      if (machine) {
++        const y = ny - titleHeight - (crownSize ? 23 : 9);
++        ctx.font = statusFont;
+         ctx.fillStyle = "#142e43";
+         ctx.beginPath();
+-        ctx.roundRect(x - width / 2, top - 7, width, 14, 4);
++        ctx.roundRect(x - machineWidth / 2, y - 7, machineWidth, 14, 4);
+         ctx.fill();
+         ctx.fillStyle = "#a4fcf1";
+-        ctx.fillText(label, x, top);
++        ctx.fillText(machine, x, y);
+       }
+-      if (sim.isTraitor(o.id)) {
+-        ctx.font = uiCanvasFont(`800 ${Math.round(fs * 0.5)}px`);
++      if (traitor) {
++        ctx.font = statusFont;
+         ctx.fillStyle = "#ff3b30";
+-        ctx.strokeText("ПРЕДАТЕЛЬ", x, ty + fs * 0.65);
+-        ctx.fillText("ПРЕДАТЕЛЬ", x, ty + fs * 0.65);
++        const y = ty + trFs * .62 + 7;
++        ctx.strokeText("ПРЕДАТЕЛЬ", x, y);
++        ctx.fillText("ПРЕДАТЕЛЬ", x, y);
+       }
+     }
++    ctx.restore();
+   }
+ 
+   /** The owner's centroid if it is theirs, else their tile nearest to it. */
+--- a/src/client/screens.ts
++++ b/src/client/screens.ts
+@@ -689,7 +689,7 @@
+     h("div", { class: "home-local-footer" },
+       h("footer", { class: "foot" }, "© OpenFront and Contributors · ",
+         h("a", { href: SOURCE_URL, target: "_blank", rel: "noopener" }, t("source")), " · AGPL-3.0 · Natural Earth / NOAA",
+-        h("small", {class:"hub-build-tag","data-build":"v103"}, "v103"))));
++        h("small", {class:"hub-build-tag"}, import.meta.env.VITE_TOW_RELEASE_ID || "local"))));
+ }
+ 
+ // =============================================================================================
+--- a/src/client/sound.ts
++++ b/src/client/sound.ts
+@@ -101,7 +101,9 @@
+   defeat:"defeat.ogg", cannon:"cannon.ogg", "naval-sink":"sinking.ogg", "mirv-drum":"deep-fx.ogg",
+ };
+ async function decodeAudio(context: AudioContext, path: string): Promise<AudioBuffer> {
+-  const response = await fetch(import.meta.env.BASE_URL + path);
++  const revision = import.meta.env.VITE_TOW_RELEASE_ID as string | undefined;
++  const version = revision && path.startsWith(RELEASE_AUDIO) ? `?v=${encodeURIComponent(revision)}` : "";
++  const response = await fetch(import.meta.env.BASE_URL + path + version);
+   if (!response.ok) throw new Error("Audio asset unavailable");
+   return context.decodeAudioData(await response.arrayBuffer());
+ }
