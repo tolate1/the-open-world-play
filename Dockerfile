@@ -1,7 +1,7 @@
 FROM node:24.14.0-bookworm-slim AS build
 WORKDIR /workspace/tow
 COPY release/ release/
-COPY online/extract-source.sh online/pages-quiet-match.mjs online/pages-*-part-* online/pages-*.sha256 online/
+COPY online/extract-source.sh online/pages-quiet-match.mjs online/pages-build-feedback.mjs online/pages-*-part-* online/pages-*.sha256 online/
 RUN bash online/extract-source.sh /workspace/source
 WORKDIR /workspace/source
 RUN npm ci --include=dev --no-audit --no-fund && npm run build

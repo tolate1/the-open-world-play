@@ -54,6 +54,7 @@ jobs:
           sha256sum --check online/pages-followup.sha256
           tar -xzf online/pages-followup.tar.gz -C corresponding-source
           node online/pages-quiet-match.mjs corresponding-source
+          node online/pages-build-feedback.mjs corresponding-source
           tar -czf site/source.tar.gz -C corresponding-source .
       - name: Read multiplayer connection
         id: multiplayer
