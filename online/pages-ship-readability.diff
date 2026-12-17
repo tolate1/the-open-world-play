@@ -1,0 +1,375 @@
+diff --git a/src/client/battle-dock.ts b/src/client/battle-dock.ts
+index 85ab325..8dba354 100644
+--- a/src/client/battle-dock.ts
++++ b/src/client/battle-dock.ts
+@@ -3,6 +3,7 @@ import type { BuildKind } from "../core/types";
+ import { t } from "./i18n";
+ import { h, icon } from "./ui";
+ import { ATTACK_RATIO_PRESETS } from "./attack-ratio";
++import { FRIGATE_HULL } from "./gfx/ships";
+ import { dockBuildingGlyph } from "./gfx/owner-building-icons";
+ 
+ import { TACTICAL, TACTICAL_KEYS } from "../core/arsenal";
+@@ -54,7 +55,7 @@ export function battleDockParts(onRatio?: (value: number) => void, onPopulation?
+   const ratioLabel = h("span", null, t("attack_ratio"));
+   const ratioPct = h("span", { class: "rate pct", "aria-hidden": "true" });
+   const chips = onRatio ? ATTACK_RATIO_PRESETS.map(percent =>
+-    h("button", { type: "button", class: "chip", "data-attack-share": "", onclick: () => onRatio(percent / 100) }, percent + "%"),
++    h("button", { type: "button", class: "chip", onclick: () => onRatio(percent / 100) }, percent + "%"),
+   ) : [];
+   const sendCount = detailed ? h("strong", { class: "dk-send-count" }) : null;
+   const compactSend = sendCount
+@@ -84,13 +85,14 @@ export function battleSlot(key: string, ic: string, title: string, onClick?: ()
+   const count = h("i", { class: "cnt" });
+   const hotkey = h("i", { class: "key" }, key);
+   const structure = R.STRUCT_NAMES.findIndex(name => name === matchBuild);
+-  const symbol = structure >= 0 ? dockBuildingGlyph(structure, icon(ic)) : icon(ic);
+-  const contents = structure >= 0
++  const sharedFace = structure >= 0 || matchBuild === "warship";
++  const symbol = structure >= 0 ? dockBuildingGlyph(structure, icon(ic)) : matchBuild === "warship" ? frigateDockGlyph() : icon(ic);
++  const contents = sharedFace
+     ? [h("span", { class: "build-slot-face" }, hotkey, count, symbol, cost)]
+     : [hotkey, count, symbol, cost];
+-  const btn = h("button", { type: "button", class: "slot" + (nuke ? " nuke" : "") + (structure >= 0 ? " shared-building-slot" : ""),
+-    title, "aria-label": title, onclick: onClick, disabled: !onClick }, ...contents);
+-  if (structure >= 0) {
++  const btn = h("button", { type: "button", class: "slot" + (nuke ? " nuke" : "") + (sharedFace ? " shared-building-slot" : ""),
++    "aria-label": title, onclick: onClick, disabled: !onClick }, ...contents);
++  if (sharedFace) {
+     // Native :active is deferred on some touch scrollers. Pointer cancel keeps swipes native.
+     const clearPress = () => btn.removeAttribute("data-build-pressed");
+     btn.addEventListener("pointerdown", e => {
+@@ -102,3 +104,18 @@ export function battleSlot(key: string, ic: string, title: string, onClick?: ()
+   }
+   return { btn, cost, count, hotkey };
+ }
++
++function frigateDockGlyph(): SVGSVGElement {
++  const ns = "http://www.w3.org/2000/svg";
++  const svg = document.createElementNS(ns, "svg");
++  svg.setAttribute("class", "icon dock-frigate-glyph");
++  svg.setAttribute("aria-hidden", "true");
++  svg.setAttribute("viewBox", "4 4 88 56");
++  const hull = document.createElementNS(ns, "path");
++  // Same overhead hull as the map, with one simplified bridge cut-out for small sizes.
++  hull.setAttribute("d", FRIGATE_HULL + " M27 26 H52 L60 32 L52 38 H27 Z");
++  hull.setAttribute("fill", "currentColor");
++  hull.setAttribute("fill-rule", "evenodd");
++  svg.append(hull);
++  return svg;
++}
+diff --git a/src/client/game.ts b/src/client/game.ts
+index b13b7a9..3b9d2f7 100644
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -95,6 +95,7 @@ export class GameScreen {
+     banner: HTMLElement;
+     targetTitle: HTMLElement;
+     targetHint: HTMLElement;
++    shipHealth: HTMLProgressElement;
+     lb: HTMLElement;
+     status: HTMLElement;
+     raid: HTMLElement;
+@@ -309,7 +310,7 @@ export class GameScreen {
+     }
+     if (prevPhase === "spawn" && sim.phase === "playing") {
+       this.warBegins();
+-      sfx("match-start-soft");
++      sfx("start");
+       haptic("medium");
+     }
+     if (!this.centered && sim.owners[this.s.me]?.spawned && sim.phase === "playing") {
+@@ -574,9 +575,11 @@ export class GameScreen {
+     const right = h("div", { class: "right" }, rank, atkPanel);
+     const targetTitle = h("b");
+     const targetHint = h("span", { class: "target-hint" });
++    const shipHealth = h("progress", { class: "patrol-ship-health", max: "1", value: "1",
++      "aria-label": t("ship_health"), hidden: true });
+     const cancelTarget = lang === "ru" ? "Отменить выбор цели" : "Cancel targeting";
+     const banner = h("div", { class: "banner match-target-banner glass", hidden: true },
+-      h("div", { class: "target-copy", role: "status" }, targetTitle, targetHint),
++      h("div", { class: "target-copy", role: "status" }, targetTitle, shipHealth, targetHint),
+       h("button", { class: "target-cancel hb", type: "button", "aria-label": cancelTarget,
+         title: cancelTarget, onclick: (event: MouseEvent) => this.cancelTarget(event.detail === 0) }, icon("close")));
+     const lb = h("section", { class: "lb", id: "match-leaderboard", "aria-label": t("leaderboard"), style: "display:none" });
+@@ -716,7 +719,7 @@ export class GameScreen {
+       troops, troopsCap, troopsRate, troopsBar, gold, goldRate, name, share, ratioPct, sends, compactSend, sendCount, goldBonus, chips, builds,
+       attacks, atkPanel, atkCount, banner, lb, status, raid, timerLabel, timer, ctrlMe, ctrlLeader, ctrlLeaderName, ctrlLeaderValue,
+       ctrlFillMe, ctrlFillLeader, rank, rankPlace, remaining, spawn, spawnTitle, spawnCount, spawnRing,
+-      nuke, targetTitle, targetHint,
++      nuke, targetTitle, targetHint, shipHealth,
+     };
+     void sim;
+     this.setRatio(this.ratio);
+@@ -1309,6 +1312,7 @@ export class GameScreen {
+     }
+     // Make the remaining action and a touch-sized cancel control explicit.
+     let targetTitle = "", targetHint = "", targetHelp = "";
++    let shipHealth: number | undefined;
+     const pickTarget = lang === "ru" ? "Выберите цель на карте" : "Choose a target on the map";
+     if (this.mode.k === "build") {
+       targetTitle = t("s_" + this.mode.kind);
+@@ -1336,9 +1340,13 @@ export class GameScreen {
+         return;
+       }
+       targetTitle = t(ship.carrier ? "s_carrier" : "s_warship");
++      targetTitle += " · " + t("ship_grade", { n: ship.vet + 1 });
++      shipHealth = Math.max(0, Math.min(1, ship.hp / R.warshipMaxHp(ship.vet, ship.carrier)));
+       targetHint = t("move_ship");
+       if (ship.retreating) targetTitle += " · " + t("ship_repairing");
+     }
++    H.shipHealth.hidden = shipHealth === undefined;
++    if (shipHealth !== undefined && H.shipHealth.value !== shipHealth) H.shipHealth.value = shipHealth;
+     set(H.targetTitle, targetTitle);
+     set(H.targetHint, targetHint);
+     if (H.targetHint.title !== targetHelp) H.targetHint.title = targetHelp;
+@@ -2579,7 +2587,6 @@ export class GameScreen {
+     this.hud.chips.forEach(c => this.setSlotSelected(c, c.textContent === pctv + "%"));
+     if (pctv !== previous) {
+       haptic("select");
+-      sfx("attack-share");
+     }
+   }
+ 
+diff --git a/src/client/gfx/ships.ts b/src/client/gfx/ships.ts
+index 73fbee9..403bc5c 100644
+--- a/src/client/gfx/ships.ts
++++ b/src/client/gfx/ships.ts
+@@ -145,6 +145,7 @@ export function drawWarship(
+ }
+ 
+ // Frigate #1: approved 96×64 sprite paths, with the current owner's colour.
++export const FRIGATE_HULL = "M8 20 Q13 15 24 15 H48 Q66 15 88 32 Q66 49 48 49 H24 Q13 49 8 44 Q5 32 8 20Z";
+ let frigatePaths: [Path2D, Path2D, Path2D] | undefined;
+ 
+ export function drawFrigate(x: CanvasRenderingContext2D, px: number, py: number,
+@@ -152,7 +153,7 @@ export function drawFrigate(x: CanvasRenderingContext2D, px: number, py: number,
+   // Length includes the dark border. Keep all three paths at the same scale.
+   const k = L / 86;
+   frigatePaths ??= [
+-    new Path2D("M8 20 Q13 15 24 15 H48 Q66 15 88 32 Q66 49 48 49 H24 Q13 49 8 44 Q5 32 8 20Z"),
++    new Path2D(FRIGATE_HULL),
+     new Path2D("M14 23 Q26 21 46 21 Q64 21 81 32 Q64 43 46 43 H23 Q17 43 14 40Z"),
+     new Path2D("M29 27Q29 24 33 24H47L52 28V36L47 40H33Q29 40 29 37Z"),
+   ];
+diff --git a/src/client/gfx/world.ts b/src/client/gfx/world.ts
+index e94c0a7..0a2004a 100644
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -994,7 +994,7 @@ export class World {
+     const s = v.scale;
+     const t = this.t;
+     const P = this.parts;
+-    const freightLabels: Array<[number, number, boolean]> = [];
++    const freightMarkers: Array<[number, number, boolean]> = [];
+     for (const u of sim.units) {
+       if (u.dead) continue;
+       if (u.kind === R.U_NUKE) {
+@@ -1156,7 +1156,7 @@ export class World {
+           ctx.restore();
+         }
+         drawTrade(ctx, sx, sy, ang, Math.max(10, Math.min(30, s * 6)), color, t, u.uid);
+-        if (held || prize) freightLabels.push([sx, sy, held]);
++        if (held || prize) freightMarkers.push([sx, sy, held]);
+       } else if (u.kind === R.U_TRANSPORT) {
+         const L = Math.max(13, Math.min(34, s * 6.5));
+         {
+@@ -1195,8 +1195,8 @@ export class World {
+         const L = Math.max(20, Math.min(64, s * 11)) * (u.carrier ? 1.55 : 1.15) * .7;
+         if (u.carrier) drawWarship(ctx, sx, sy, ang, L, color, t, vs?.aim ?? null, vs?.recoil ?? 0, mine);
+         else drawFrigate(ctx, sx, sy, ang, L, color, t, mine);
+-        const hp = u.hp / R.warshipMaxHp(u.vet, u.carrier);
+-        if (hp < 0.999) {
++        const hp = Math.max(0, Math.min(1, u.hp / R.warshipMaxHp(u.vet, u.carrier)));
++        if (hp < 0.999 || (mine && u.uid === selected)) {
+           const bw = L * 0.7;
+           ctx.fillStyle = "rgba(0,0,0,0.6)";
+           ctx.beginPath();
+@@ -1246,6 +1246,12 @@ export class World {
+           if (u.patrol >= 0) {
+             const [tx, ty] = v.toScreen(sim.map.x(u.patrol) + 0.5, sim.map.y(u.patrol) + 0.5);
+             ctx.save();
++            ctx.strokeStyle = "rgba(125,215,254,.82)";
++            ctx.lineWidth = 1.5;
++            ctx.setLineDash([6, 6]);
++            ctx.beginPath();
++            ctx.arc(tx, ty, R.WARSHIP_PATROL * s, 0, TAU);
++            ctx.stroke();
+             ctx.strokeStyle = "rgba(139,205,252,.9)";
+             ctx.lineWidth = 1.5;
+             ctx.setLineDash([4, 5]);
+@@ -1266,10 +1272,7 @@ export class World {
+         }
+       }
+     }
+-    const placed: Array<[number, number]> = [];
+-    // Stop feedback wins over the route label when several ships are close.
+-    freightLabels.sort((a, b) => Number(b[2]) - Number(a[2]));
+-    for (const [x, y, held] of freightLabels) {
++    for (const [x, y, held] of freightMarkers) {
+       if (x < 0 || y < 0 || x > v.vw || y > v.vh) continue;
+       ctx.save();
+       ctx.fillStyle = held ? "#eff9ff" : "#ffda84";
+@@ -1279,13 +1282,6 @@ export class World {
+       ctx.arc(x, y - 10, 3.2, 0, TAU);
+       ctx.fill();
+       ctx.stroke();
+-      if (!placed.some(([px, py]) => Math.abs(x - px) < 112 && Math.abs(y - py) < 22)) {
+-        const label = held
+-          ? (lang === "ru" ? "Судно остановлено" : "Ship stopped")
+-          : (lang === "ru" ? "Груз идёт в порт" : "Cargo en route");
+-        this.tag(ctx, Math.max(68, Math.min(v.vw - 68, x)), Math.max(10, y - 25), label);
+-        placed.push([x, y]);
+-      }
+       ctx.restore();
+     }
+   }
+diff --git a/src/client/i18n.ts b/src/client/i18n.ts
+index 879e364..bc189b7 100644
+--- a/src/client/i18n.ts
++++ b/src/client/i18n.ts
+@@ -1258,6 +1258,8 @@ const en = {
+   warship_stats: "{hp}/{max} HP · Rank {rank}",
+   move_ship: "Tap the sea to move the patrol point",
+   ship_patrol_point: "Patrol point",
++  ship_grade: "Rank {n}",
++  ship_health: "Ship health",
+   ship_repairing: "Returning for repairs",
+   hover_unclaimed: "Unclaimed",
+   hover_expand: "Expand toward this point",
+@@ -2636,6 +2638,8 @@ const ru: Dict = {
+   warship_stats: "{hp}/{max} ОЗ · Ранг {rank}",
+   move_ship: "Нажмите на воду, чтобы сменить точку патруля",
+   ship_patrol_point: "Точка патруля",
++  ship_grade: "Ранг {n}",
++  ship_health: "Здоровье корабля",
+   ship_repairing: "На ремонт",
+   hover_unclaimed: "Неполучено",
+   hover_expand: "Расширяться в эту сторону",
+diff --git a/src/client/main.ts b/src/client/main.ts
+index 055964f..e0e236c 100644
+--- a/src/client/main.ts
++++ b/src/client/main.ts
+@@ -4,7 +4,6 @@ import { menuBattle } from "./menu-battle";
+ import type { FriendStatus, SocialState, S2C } from "../core/protocol";
+ import type { MatchConfig } from "../core/types";
+ import { GameScreen } from "./game";
+-import { setMusicScene } from "./sound";
+ import { t } from "./i18n";
+ import { loadMap, mapEntry, mapList } from "./maps";
+ import { net, savedName } from "./net";
+@@ -180,7 +179,6 @@ function show(el: HTMLElement): void {
+   current?.remove();
+   current = el;
+   root.prepend(el);
+-  setMusicScene(el.classList.contains("game") ? "match" : "menu");
+   updateSocialUI();
+ }
+ 
+diff --git a/src/client/match-hud-zones.css b/src/client/match-hud-zones.css
+index 24fbf07..d30d690 100644
+--- a/src/client/match-hud-zones.css
++++ b/src/client/match-hud-zones.css
+@@ -359,3 +359,15 @@
+   :root .game .dock .shared-building-slot > .build-slot-face { transition: none; transform: none !important; }
+   :root .game .dock .shared-building-slot > .build-slot-face::after { display: none; }
+ }
++
++/* Match dock uses the frigate silhouette and the same monochrome palette as buildings. */
++:root .game .dock .dock-frigate-glyph { width: 20px; height: 20px; flex: none; }
++:root .game .patrol-ship-health {
++  display: block; width: min(112px, 100%); height: 5px; margin: 3px 0;
++  overflow: hidden; border: 0; border-radius: 4px; appearance: none;
++  background: #ffffff25; color: #63dca4;
++}
++:root .game .patrol-ship-health[hidden] { display: none; }
++:root .game .patrol-ship-health::-webkit-progress-bar { background: #ffffff25; border-radius: 4px; }
++:root .game .patrol-ship-health::-webkit-progress-value { background: #63dca4; border-radius: 4px; }
++:root .game .patrol-ship-health::-moz-progress-bar { background: #63dca4; border-radius: 4px; }
+diff --git a/src/client/sound.ts b/src/client/sound.ts
+index 5998587..e11abbd 100644
+--- a/src/client/sound.ts
++++ b/src/client/sound.ts
+@@ -18,8 +18,7 @@ export type Sfx =
+   | "hatch"
+   | "retreat"
+   | "spawn"
+-  | "match-start-soft"
+-  | "attack-share"
++  | "start"
+   | "capture-seal"
+   | "capture-04b"
+   | "boat"
+@@ -54,8 +53,7 @@ const MIX: Record<Sfx, [number, number, number, number]> = {
+   hatch: [0.32, 0, 500, 1],
+   retreat: [0.372, 0.05, 150, 2],
+   spawn: [0.380, 0.03, 120, 1],
+-  "match-start-soft": [0.30, 0, 1000, 1],
+-  "attack-share": [0.27, 0, 30, 2],
++  start: [0.360, 0, 1000, 1],
+   "capture-seal": [0.340, 0, 1200, 1],
+   "capture-04b": [0.30, 0, 165, 1],
+   boat: [0.432, 0.08, 150, 2],
+@@ -82,10 +80,6 @@ let master: GainNode | null = null;
+ let output: GainNode | null = null;
+ let musicGain: GainNode | null = null;
+ let musicSource: AudioBufferSourceNode | null = null;
+-type MusicScene = "menu" | "match";
+-let musicScene: MusicScene = "menu";
+-let menuMusic: HTMLAudioElement | null = null;
+-let matchMusicBuffer: AudioBuffer | null = null;
+ const buffers = new Map<Sfx, AudioBuffer>();
+ const loading = new Set<Sfx>();
+ const lastAt = new Map<Sfx, number>();
+@@ -140,40 +134,14 @@ export function toggleMute(channel: SoundChannel = "effects"): void {
+   setSoundVolume(value ? 0 : previous, channel);
+ }
+ 
+-export function setMusicScene(scene: MusicScene): void {
+-  if (scene === musicScene) return;
+-  musicScene = scene;
+-  if (musicSource) {
+-    musicSource.stop();
+-    musicSource.disconnect();
+-    musicSource = null;
+-  }
+-  menuMusic?.pause();
+-  if (ctx) syncMusic();
+-}
+-
+ function syncMusic(): void {
+   const volume = volumes.music.value;
+   const context = volume > 0 ? ac() : ctx;
+   if (!context || !musicGain) return;
+-  musicGain.gain.setTargetAtTime(volume * (musicScene === "menu" ? .0030 : .0036), context.currentTime, .13);
+-  if (musicScene === "menu") {
+-    if (!volume) { menuMusic?.pause(); return; }
+-    if (!menuMusic) {
+-      // Stream the track instead of decoding four minutes into mobile RAM.
+-      menuMusic = new Audio(`${import.meta.env.BASE_URL}sfx/menu-calm-track.mp3`);
+-      menuMusic.loop = true;
+-      menuMusic.preload = "none";
+-      context.createMediaElementSource(menuMusic).connect(musicGain);
+-    }
+-    if (menuMusic.paused) void menuMusic.play().catch(() => {
+-      // Autoplay is not available until a gesture; preloadSounds tries again.
+-    });
+-    return;
+-  }
++  musicGain.gain.setTargetAtTime(volume * .0036, context.currentTime, .13);
+   if (!volume || musicSource) return;
+   const source = context.createBufferSource();
+-  source.buffer = matchMusicBuffer ??= ambientScore(context);
++  source.buffer = ambientScore(context);
+   source.loop = true;
+   source.connect(musicGain);
+   source.start();
+@@ -212,7 +180,7 @@ async function load(name: Sfx): Promise<void> {
+   if (!a) return;
+   loading.add(name);
+   try {
+-    const lossless: Sfx[] = ["capture-04b", "capture-seal", "hover-pop", "artillery-dry", "victory", "siren", "match-start-soft", "attack-share"];
++    const lossless: Sfx[] = ["capture-04b", "capture-seal", "hover-pop", "artillery-dry", "victory", "siren"];
+     const file = `${name}.${lossless.includes(name) ? "wav" : "mp3"}`;
+     const data = await fetch(`${import.meta.env.BASE_URL}sfx/${file}`).then((r) => r.arrayBuffer());
+     buffers.set(name, await a.decodeAudioData(data));

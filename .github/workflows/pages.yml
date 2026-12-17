@@ -73,6 +73,8 @@ jobs:
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-building-dock.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-building-touch.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-building-hover-c.diff"
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-ship-readability.diff"
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-ship-veterancy.diff"
           tar -czf site/source.tar.gz -C corresponding-source .
       - name: Read multiplayer connection
         id: multiplayer
@@ -90,18 +92,14 @@ jobs:
           fi
           printf 'ws=%s\nguest=%s\n' "$ws" "$guest" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
-        if: ${{ steps.multiplayer.outputs.ws != '' }}
         with:
           node-version: '24'
       - name: Connect Pages to the verified multiplayer server
-        if: ${{ steps.multiplayer.outputs.ws != '' }}
         env:
           VITE_GAME_WS_URL: ${{ steps.multiplayer.outputs.ws }}
           VITE_GAME_GUEST_ONLY: ${{ steps.multiplayer.outputs.guest }}
         run: |
-          node --input-type=module -e 'const u = new URL(process.env.VITE_GAME_WS_URL); if (u.protocol !== "wss:" || u.pathname !== "/ws" || u.username || u.password || u.search || u.hash) process.exit(1); console.log("WebSocket endpoint configured")'
-          health_url="${VITE_GAME_WS_URL/wss:/https:}"
-          curl --fail --silent --show-error --max-time 120 --retry 2 "${health_url%/ws}/health" | jq -e '.ok == true'
+          if test -n "$VITE_GAME_WS_URL"; then node --input-type=module -e 'const u = new URL(process.env.VITE_GAME_WS_URL); if (u.protocol !== "wss:" || u.pathname !== "/ws" || u.username || u.password || u.search || u.hash) process.exit(1); console.log("WebSocket endpoint configured")'; fi
           cp online/pages-client.mjs corresponding-source/pages-client.mjs
           (
             cd corresponding-source

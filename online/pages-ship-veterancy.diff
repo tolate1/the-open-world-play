@@ -1,0 +1,148 @@
+--- a/src/core/sim.ts
++++ b/src/core/sim.ts
+@@ -4457,8 +4457,12 @@
+       !!this.owners[owner]?.alive && port.activeTick <= this.tick && this.map.coastBody[port.tile] > 0;
+   }
+ 
++  private get cargoVeteranV7(): boolean {
++    return this.cfg.mode === "solo" || this.cfg.cargoVeteranV7 === true;
++  }
++
+   private get cargoFollowupV6(): boolean {
+-    return this.cfg.mode === "solo" || this.cfg.cargoFollowupV6 === true;
++    return this.cargoVeteranV7 || this.cfg.cargoFollowupV6 === true;
+   }
+ 
+   private get cargoTargetV5(): boolean {
+@@ -4795,7 +4799,8 @@
+     if (!route) return;
+     cargo.boardingBy = u.uid;
+     cargo.boardingToSid = route.port.sid;
+-    cargo.navalHoldUntil = u.navalHoldUntil = this.tick + R.WARSHIP_BOARD_HOLD_TICKS;
++    const holdTicks = this.cargoVeteranV7 ? R.warshipBoardHoldTicks(u.vet) : R.WARSHIP_BOARD_HOLD_TICKS;
++    cargo.navalHoldUntil = u.navalHoldUntil = this.tick + holdTicks;
+     this.routeRepairs.delete(u.uid);
+     this.pangaeaParked.delete(u.uid);
+     u.path = null;
+--- a/src/core/rules.ts
++++ b/src/core/rules.ts
+@@ -343,6 +343,10 @@
+ export const WARSHIP_FIRE_TICKS = 20;
+ export const WARSHIP_BOARD_RANGE = 6;
+ export const WARSHIP_BOARD_HOLD_TICKS = 6;
++/** A veteran holds contact for one fewer tick per rank; it always must stop. */
++export function warshipBoardHoldTicks(vet: number): number {
++  return WARSHIP_BOARD_HOLD_TICKS - clamp(trunc(vet), 0, 3);
++}
+ export const SHELL_DAMAGE = 250;
+ export const WARSHIP_RETREAT_FRAC = 0.75;
+ export const WARSHIP_HEAL_RANGE = 150;
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -62,7 +62,9 @@
+   /** Lockstep random merchant selection; retained until resolved or ineligible. */
+   cargoTargetV5?: boolean;
+   /** Opt-in for bounded follow-up boarding of real neighboring merchants. */
+-  cargoFollowupV6?: boolean;
++  cargoFollowupV6?: boolean;
++  /** Opt-in lockstep capability for veteran-scaled merchant boarding holds. */
++  cargoVeteranV7?: boolean;
+   /** ticks of the spawn phase in multiplayer */
+   spawnTicks?: number;
+   chaos?: boolean;
+--- a/server/main.ts
++++ b/server/main.ts
+@@ -289,7 +289,7 @@
+   ended = false;
+ 
+   constructor(config: MatchConfig, private readonly starReward: number = ONLINE_PLAY_STARS.private, private readonly ratedAccounts?: ReadonlyMap<string, string>) {
+-    this.config = { ...config, cargoNavigationV2: true, cargoBoardingV3: true, cargoPatrolV4: true, cargoTargetV5: true, cargoFollowupV6: true };
++    this.config = { ...config, cargoNavigationV2: true, cargoBoardingV3: true, cargoPatrolV4: true, cargoTargetV5: true, cargoFollowupV6: true, cargoVeteranV7: true };
+     if (config.ranked || config.coop) this.simulation = new Sim(serverMap(config.map), this.config);
+     this.seats = config.humans.map((hh, i) => ({ uid: hh.uid, name: hh.name, owner: i + 1, activeTicks: 0, lastOrder: -100, orders: 0, rewarded: false }));
+     matches.add(this);
+--- a/tools/tow-naval-qa.ts
++++ b/tools/tow-naval-qa.ts
+@@ -124,8 +124,45 @@
+     assert.deepEqual(s.fx.flatMap(f => f.k === "trade" ? [f.tile] : []), [home.tile]);
+ }
+ const tests: [string, () => void][] = [
++  ["veteran boarding needs contact and holds 6, 5, 4, then 3 ticks; old MP stays at six", () => {
++    assert.equal(R.warshipBoardHoldTicks(-2),6);
++    assert.equal(R.warshipBoardHoldTicks(12),3);
++    for(const mode of ["solo","flagged-ranked","older-v6"] as const) {
++      const observed: number[] = [];
++      for(let vet=0;vet<=3;vet++) {
++        const s=fixture();
++        const [own,source,dest]=PORTS.map(([id,x,y])=>port(s,id,x,y));
++        const c=cargo(s,source,dest),g=ship(s,1,Math.floor(c.x),Math.floor(c.y)+1);
++        g.vet=vet;
++        g.hp = R.warshipMaxHp(vet);
++        g.freightTarget=c.uid;
++        if(mode!=="solo"){s.cfg.mode="mp";s.cfg.cargoFollowupV6=true;}
++        if(mode==="flagged-ranked"){s.cfg.ranked=true;s.cfg.cargoVeteranV7=true;}
++        const shot=g.lastShot,before=gold(s),at=s.tick;
++        s.fx.length=0;
++        s.step([]);
++        assert.equal(c.boardingBy,g.uid);
++        assert.equal(c.owner,2);
++        assert.ok(Math.hypot(c.x-g.x,c.y-g.y)<=R.WARSHIP_BOARD_RANGE);
++        const duration=(c.navalHoldUntil ?? 0)-(s.tick-1);
++        observed.push(duration);
++        steps(s,duration-1);
++        assert.equal(c.owner,2);
++        s.step([]);
++        assert.equal(c.owner,1);
++        assert.equal(c.toSid,own.sid);
++        assert.equal(g.lastShot,shot,"rank scaling does not use/cool down the gun");
++        assert.ok(!s.fx.some(f=>f.k==="shell"));
++        assert.deepEqual(netTrade(s,before,at),[0,0,0]);
++        throughDelivery(s,c);
++        assert.deepEqual(netTrade(s,before,at),[Math.round(R.tradeGold(c.pathLen)),0,0]);
++      }
++      assert.deepEqual(observed,mode==="older-v6"?[6,6,6,6]:[6,5,4,3],mode);
++      console.log("  VETERANCY",mode,observed);
++    }
++  }],
+   ["V6 snapshots at most two existing nearby merchants; every bonus boards and settles normally", () => {
+-    function run(seed: number, version6 = true) {
++    function run(seed: number, version6 = true, vet = 0) {
+       const s = fixture({ seed });
+       const [own, source, dest] = PORTS.map(([id,x,y]) => port(s,id,x,y));
+       const first = cargo(s,source,dest);
+@@ -135,6 +172,8 @@
+       };
+       const g = ship(s,1,Math.floor(first.x),Math.floor(first.y)+1);
+       g.manualUntil = 0;
++      g.vet = vet;
++      g.hp = R.warshipMaxHp(vet);
+       const convoy = [12,16,20,24].map(pi => {
+         const c = cargo(s,source,dest);
+         put(c,pi);
+@@ -149,7 +188,7 @@
+       s.fx.length = 0;
+       s.step([]);
+       assert.equal(first.boardingBy,g.uid);
+-      steps(s,R.WARSHIP_BOARD_HOLD_TICKS);
++      steps(s,version6 ? R.warshipBoardHoldTicks(vet) : R.WARSHIP_BOARD_HOLD_TICKS);
+       assert.equal(first.toSid,own.sid);
+       assert.equal(first.owner,1);
+       const picks = g.freightFollowups?.slice() ?? [];
+@@ -175,6 +214,7 @@
+           if(c.boardingBy === g.uid){
+             assert.equal(c.owner,2);
+             assert.ok(Math.hypot(c.x-g.x,c.y-g.y) <= R.WARSHIP_BOARD_RANGE);
++            if(!contacted.has(c.uid)) assert.equal((c.navalHoldUntil ?? 0)-(s.tick-1),R.warshipBoardHoldTicks(vet),"bonus boarding uses the same rank curve");
+             contacted.add(c.uid);
+           }
+           if(c.capturedCargo && !completed.has(c.uid)){
+@@ -211,7 +251,8 @@
+     assert.ok(fullChain,"two real bonus merchants were boarded and delivered in a single sequence");
+     assert.deepEqual(run(fullChain),run(fullChain),"same seed/state yields identical results and hashes");
+     assert.equal(run(fullChain,false).count,0,"older V5 peers never join this feature");
+-    console.log("  FOLLOWUPS seed",fullChain,"completed both bonus boardings");
++    for(let vet=1;vet<=3;vet++) assert.equal(run(fullChain,true,vet).completed,2,"both bonus boardings finish with rank "+vet);
++    console.log("  FOLLOWUPS seed",fullChain,"completed both bonus boardings at all ranks");
+   }],
+   ["V5 picks different eligible merchants on different seeds, not merely the closest", () => {
+     const picked = new Set<number>();
