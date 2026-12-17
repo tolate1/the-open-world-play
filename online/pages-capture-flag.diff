@@ -1,0 +1,139 @@
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -569,82 +569,62 @@
+     this.clampCam();
+   }
+ 
+-  showCaptureReward(tile: number, gold: number): void {
+-    if (!Number.isFinite(gold) || gold < 0) return;
+-    // The conquest event already carries credited gold in real gold units, not troop tenths.
+-    const amount = "+" + gold.toLocaleString(lang, { maximumFractionDigits: 2 });
+-    const anchor = Number.isInteger(tile) && tile >= 0 && tile < this.sim.N ? tile : -1;
+-    this.captureRewards.push({ tile: anchor, amount, at: performance.now() });
+-    if (this.captureRewards.length > 4) this.captureRewards.shift();
+-  }
+-
+-  private drawCaptureRewards(ctx: CanvasRenderingContext2D, now: number): void {
+-    if (!this.captureRewards.length) return;
+-    const lifetime = 3000;
+-    this.captureRewards = this.captureRewards.filter(r => now - r.at < lifetime);
+-    const owner = this.sim.owners[this.me];
+-    if (!owner || !this.captureRewards.length) return;
+-    const img = owner.flag ? this.flag(owner.flag) : null;
+-    const reduced = this.world.reduceMotion;
+-    const hud = getComputedStyle(this.canvas);
+-    const header = Number.parseFloat(hud.getPropertyValue("--match-header-height")) || 68;
+-    const alerts = Number.parseFloat(hud.getPropertyValue("--match-alert-height")) || 0;
+-    const bottom = Math.max(24, this.vh - this.bottomOcclusion - 22);
+-    const top = Math.min(bottom, Math.min(this.vh * .48, header + alerts + 44));
+-    const occupied: { x: number; y: number; w: number }[] = [];
+-    const overlaps = (x: number, y: number, w: number) =>
+-      occupied.some(b => Math.abs(x - b.x) < (w + b.w) / 2 + 6 && Math.abs(y - b.y) < 40);
+-    ctx.save();
+-    ctx.font = uiCanvasFont("850 17px");
+-    ctx.textAlign = "left";
+-    ctx.textBaseline = "middle";
+-    for (let i = this.captureRewards.length - 1; i >= 0; i--) {
+-      const r = this.captureRewards[i];
+-      const width = Math.min(this.vw - 16, Math.ceil(ctx.measureText(r.amount).width) + 56);
+-      if (width < 60) continue;
+-      const half = width / 2;
+-      const pos = r.tile >= 0 ? this.visible(this.sim.map.x(r.tile) + .5, this.sim.map.y(r.tile) + .5, 0) : null;
+-      let x = pos ? Math.max(half + 8, Math.min(this.vw - half - 8, pos[0])) : this.vw / 2;
+-      let y = pos && pos[1] >= top && pos[1] <= bottom ? Math.max(top, pos[1] - 25) : -1;
+-      if (y < 0 || overlaps(x, y, width)) {
+-        // Even when the captured capital is behind the dock or offscreen, keep the receipt on map.
+-        x = this.vw / 2;
+-        y = Math.min(bottom, top + Math.min(42, (bottom - top) / 3));
+-        while (y + 40 <= bottom && overlaps(x, y, width)) y += 40;
+-        if (overlaps(x, y, width)) continue;
+-      }
+-      occupied.push({ x, y, w: width });
+-      const age = Math.max(0, now - r.at);
+-      ctx.save();
+-      ctx.globalAlpha *= Math.min(1, age / 130, (lifetime - age) / 430);
+-      ctx.translate(x - half, y - (reduced ? 0 : Math.min(3, age / 700)));
+-      ctx.beginPath();
+-      ctx.roundRect(0, -17, width, 34, 10);
+-      ctx.fillStyle = "#191821eb";
+-      ctx.fill();
+-      ctx.strokeStyle = "#f4d18c66";
+-      ctx.lineWidth = 1;
+-      ctx.stroke();
+-      ctx.strokeStyle = "#eee7da";
+-      ctx.lineWidth = 1.5;
+-      ctx.beginPath();
+-      ctx.moveTo(11, -9);
+-      ctx.lineTo(11, 10);
+-      ctx.stroke();
+-      for (let j = 0; j < 26; j++) {
+-        const shift = reduced ? 0 : Math.sin(j * .17 - now / 125) * j / 26 * 1.4;
+-        if (img) ctx.drawImage(img, img.naturalWidth * j / 26, 0, img.naturalWidth / 26,
+-          img.naturalHeight, 12 + j, -9 + shift, 1.04, 15);
+-        else {
+-          ctx.fillStyle = `rgb(${owner.color.join(",")})`;
+-          ctx.fillRect(12 + j, -9 + shift, 1.04, 15);
+-        }
+-      }
+-      ctx.fillStyle = "#ffda77";
+-      ctx.fillText(r.amount, 46, 1, width - 55);
++  showCaptureReward(tile: number, gold: number) {
++    if (!Number.isInteger(tile)||tile<0||tile>=this.sim.N||!Number.isFinite(gold)||gold<0) return;
++    const amount=gold>=1e9?(gold/1e9).toFixed(gold>=1e10?0:1)+"B":gold>=1e6?(gold/1e6).toFixed(gold>=1e7?1:2)+"M":gold>=1e3?(gold/1e3).toFixed(gold>=1e5?0:1)+"K":String(Math.floor(gold));
++    this.captureRewards.push({tile,amount:"+"+amount,at:performance.now()});
++    if(this.captureRewards.length>4)this.captureRewards.shift();
++  }
++
++  private drawCaptureRewards(ctx: CanvasRenderingContext2D, now: number) {
++    const owner=this.sim.owners[this.me];
++    if(!owner||!this.captureRewards.length)return;
++    this.captureRewards=this.captureRewards.filter(r=>now-r.at<2800);
++    const reduced=this.world.reduceMotion;
++    const limit=(v: number)=>Math.min(1,Math.max(0,v));
++    const smooth=(v: number)=>{const u=limit(v);return u*u*(3-2*u);};
++    const size=Math.max(.60,Math.min(1.40,this.scale/8.5));
++    const tone=(k: number,w=0)=>`rgb(${owner.color.map(c=>Math.round(Math.min(255,c*k+w))).join(",")})`;
++    for(const r of this.captureRewards){
++      const pos=this.visible(this.sim.map.x(r.tile)+.5,this.sim.map.y(r.tile)+.5,0);
++      if(!pos)continue;
++      const age=Math.max(0,now-r.at);
++      const nAlpha=smooth(age/64)*(1-limit((age-365)/2370))**1.28;
++      const fall=limit((age-90)/192);
++      const fAlpha=smooth((age-85)/176)*(1-smooth((age-1830)/970));
++      ctx.save();ctx.translate(pos[0],pos[1]-63*size);ctx.scale(size,size);
++      if(fAlpha>0){
++        ctx.save();ctx.globalAlpha*=fAlpha;ctx.translate(0,reduced?0:-30*(1-fall)**2);
++        ctx.strokeStyle="#211a19";ctx.lineWidth=6;ctx.lineJoin="miter";ctx.miterLimit=3;
++        const wave=reduced?0:Math.sin(age/110)*2.4;
++        ctx.beginPath();ctx.moveTo(-16,-78);ctx.lineTo(10,-78);ctx.lineTo(27,-76+wave);
++        ctx.lineTo(40,-73+wave);ctx.lineTo(40,-62+wave);ctx.lineTo(34,-62+wave);
++        ctx.lineTo(34,-55+wave);ctx.lineTo(40,-52+wave);ctx.lineTo(40,-43+wave);
++        ctx.lineTo(23,-44+wave);ctx.lineTo(10,-48);ctx.lineTo(-16,-48);ctx.closePath();
++        const tint=ctx.createLinearGradient(-18,0,40,0);
++        tint.addColorStop(0,tone(.62,4));tint.addColorStop(.52,tone(.80,18));
++        tint.addColorStop(.77,tone(.95,14));tint.addColorStop(1,tone(.59,14));
++        ctx.fillStyle=tint;ctx.fill();ctx.stroke();
++        ctx.beginPath();ctx.moveTo(-24,-92);ctx.lineTo(-13,-92);ctx.lineTo(-13,-10);ctx.lineTo(-8,-10);
++        ctx.lineTo(-8,-5);ctx.lineTo(-3,-5);ctx.lineTo(-3,1);ctx.lineTo(-34,1);
++        ctx.lineTo(-34,-5);ctx.lineTo(-29,-5);ctx.lineTo(-29,-10);ctx.lineTo(-24,-10);ctx.closePath();
++        ctx.fillStyle="#7f5732";ctx.fill();ctx.stroke();
++        ctx.fillStyle="#b6824b";ctx.fillRect(-23,-90,4,82);
++        ctx.fillStyle="#f6d684";ctx.fillRect(-23,-91,8,11);
++        ctx.fillStyle="#aa7e52";ctx.fillRect(-32,-4,27,4);
++        const glint=reduced?0:1-Math.abs(age-480)/94;
++        if(glint>0){ctx.save();ctx.globalAlpha*=glint;ctx.fillStyle="#fffdf3";
++          ctx.fillRect(-24,-99,3,11);ctx.fillRect(-28,-95,11,3);ctx.restore();}
++        ctx.restore();
++      }
++      if(nAlpha>0){
++        ctx.globalAlpha*=nAlpha;ctx.textAlign="center";ctx.textBaseline="middle";
++        ctx.lineJoin="round";ctx.lineCap="round";ctx.font=uiCanvasFont("900 40px");ctx.lineWidth=8;
++        ctx.strokeStyle="#181717";ctx.fillStyle="#fffdf7";
++        ctx.strokeText(r.amount,0,25);ctx.fillText(r.amount,0,25);
++      }
+       ctx.restore();
+     }
+-    ctx.restore();
+   }
+ 
+   private flag(code: string): HTMLImageElement | null {
