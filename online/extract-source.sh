@@ -56,3 +56,4 @@ GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-s
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-match-no-tooltip.diff"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-rmb-iris-sheen.diff"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-map-visual-size.diff"
+GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-fixed-map-art.diff"

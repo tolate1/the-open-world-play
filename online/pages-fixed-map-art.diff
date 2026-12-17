@@ -1,0 +1,208 @@
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -1870,7 +1870,7 @@
+       if (s.dead) continue;
+       const [x, y] = this.r.toScreen(this.s.sim.map.x(s.tile) + 0.5, this.s.sim.map.y(s.tile) + 0.5);
+       const d = (x - sx) ** 2 + (y - sy) ** 2;
+-      if (d < bd && d < (structureSize(s.kind, this.r.scale) * .65) ** 2) {
++      if (d < bd && d < (structureSize(s.kind) * .65) ** 2) {
+         bd = d;
+         best = s;
+       }
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -904,7 +904,7 @@
+       const owner = this.sim.owner[this.landContactTile];
+       if (owner !== this.me && this.sim.touches(this.landContactTile, this.me)) {
+         const [x, y] = this.toScreen(this.sim.map.x(this.landContactTile) + .5, this.sim.map.y(this.landContactTile) + .5);
+-        const w = Math.max(8, Math.min(this.scale + 3, 25));
++        const w = 8;
+         ctx.save();
+         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+         ctx.lineWidth = 2;
+@@ -1164,13 +1164,14 @@
+     ctx.restore();
+   }
+ 
+-  /** A small built-up patch around a campaign city: fixed pseudo-random blocks on land tiles. */
+-  private drawCityBlocks(ctx: CanvasRenderingContext2D, cx: number, cy: number, capital: boolean, owner: number): void {
++  /** Campaign houses form one screen-space marker, anchored to the map city. */
++  private drawCityBlocks(ctx: CanvasRenderingContext2D, cx: number, cy: number,
++    sx: number, sy: number, capital: boolean, owner: number): void {
+     const map = this.sim.map;
+-    const s = this.scale;
++    const s = 3;
+     const count = capital ? 16 : 9, spread = capital ? 3.4 : 2.3;
+     ctx.save();
+-    ctx.globalAlpha = Math.min(1, (s - 2.2) / 1.8);
++    ctx.globalAlpha = 4 / 9;
+     ctx.fillStyle = owner === this.me ? "#f5eedd" : owner ? "#dcd6c8" : "#c4bfb2";
+     ctx.strokeStyle = "#2f2b26b0";
+     ctx.lineWidth = 1;
+@@ -1181,10 +1182,9 @@
+       const x = cx + .5 + Math.cos(angle) * distance, y = cy + .5 + Math.sin(angle) * distance;
+       const w = .45 + random() * .5, hgt = .4 + random() * .45;
+       if (!map.inside(Math.floor(x), Math.floor(y)) || !map.land[map.tile(Math.floor(x), Math.floor(y))]) continue;
+-      const p = this.visible(x, y, 20);
+-      if (!p) continue;
+-      ctx.fillRect(p[0] - w * s / 2, p[1] - hgt * s / 2, w * s, hgt * s);
+-      ctx.strokeRect(p[0] - w * s / 2, p[1] - hgt * s / 2, w * s, hgt * s);
++      const px = sx + (x - cx - .5) * s, py = sy + (y - cy - .5) * s;
++      ctx.fillRect(px - w * s / 2, py - hgt * s / 2, w * s, hgt * s);
++      ctx.strokeRect(px - w * s / 2, py - hgt * s / 2, w * s, hgt * s);
+     }
+     ctx.restore();
+   }
+@@ -1204,7 +1204,7 @@
+       if (!p) continue;
+       const [x, y] = p;
+       const owner = sim.owner[tile];
+-      if (this.scale >= 2.2) this.drawCityBlocks(ctx, city.x, city.y, index === 1, owner);
++      this.drawCityBlocks(ctx, city.x, city.y, x, y, index === 1, owner);
+       const radius = index === 1 ? (mobile ? 4.5 : 6) : (mobile ? 2.5 : 4);
+       const pin = owner === this.me ? "#f3f0e4" : owner ? "#cccac4" : "#aaa9a0";
+       ctx.fillStyle = pin;
+@@ -1217,11 +1217,6 @@
+         ctx.lineTo(x, y + radius);
+         ctx.lineTo(x - radius, y);
+         ctx.closePath();
+-      } else if (this.scale < 2.2) {
+-        // Far out the city is a tiny cluster of houses, so it reads as a town and not as a troop dot.
+-        ctx.rect(x - 5, y - 1, 4, 5);
+-        ctx.rect(x - 1, y - 5, 4, 9);
+-        ctx.rect(x + 3, y - 2, 3, 6);
+       } else ctx.arc(x, y, radius, 0, Math.PI * 2);
+       ctx.fill();
+       ctx.stroke();
+@@ -1621,8 +1616,10 @@
+     for (const o of sim.owners) {
+       if (o.id === 0 || !o.alive || o.tiles < 12) continue;
+       const tribe = o.kind === R.KIND_TRIBE;
+-      const size = Math.sqrt(o.tiles) * s * (tribe ? 0.15 : 0.2);
+-      if (size < (tribe ? 7 : 6.5) && o.id !== this.me) continue;
++      const relativeSize = Math.sqrt(o.tiles) * (tribe ? .15 : .2);
++      // Zoom can declutter labels, but cannot resize the full name/flag/avatar stack.
++      if (relativeSize * s < (tribe ? 7 : 6.5) && o.id !== this.me) continue;
++      const size = relativeSize * 3;
+       let pos = this.labelPos.get(o.id);
+       if (!pos) {
+         const tile = compact ? this.compactLabelTiles[o.id - 1] : undefined;
+--- a/src/client/gfx/sprites.ts
++++ b/src/client/gfx/sprites.ts
+@@ -15,7 +15,7 @@
+   return BUCKETS[BUCKETS.length - 1];
+ }
+ 
+-export function structureSize(kind: number, _zoom?: number): number {
++export function structureSize(kind: number): number {
+   // Keep the existing size at the usual match zoom (3), in CSS pixels.
+   const size = 25.5;
+   return size * (kind === R.S_METEOR ? 1.66 : kind === R.S_VOLCANO ? 1.45 : 1);
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -993,7 +993,6 @@
+     const s = v.scale;
+     const t = this.t;
+     const P = this.parts;
+-    const freightMarkers: Array<[number, number, boolean]> = [];
+     for (const u of sim.units) {
+       if (u.dead) continue;
+       if (u.kind === R.U_NUKE) {
+@@ -1016,12 +1015,12 @@
+         ctx.restore();
+         continue;
+       }
+-      if (u.missionCargo) this.tag(ctx, sx, sy - 15, u.missionCargo === "gold" ? "◆" : "+");
++      if (u.kind !== R.U_TRADE && u.missionCargo) this.tag(ctx, sx, sy - 15, u.missionCargo === "gold" ? "◆" : "+");
+       const loadout = sim.owners[u.owner].loadout;
+       const wakeFinish = finishFor("wake", loadout?.wake);
+       if (u.kind === R.U_CARGO_PLANE) {
+         const heading = Math.atan2(u.y1 - u.y0, u.x1 - u.x0);
+-        const size = Math.max(8, Math.min(16, s * 4.5));
++        const size = 13.5; // CSS px, unchanged from the standard camera zoom
+         const h = 4 + Math.sin(Math.PI * Math.min(1, u.t / u.total)) * 7;
+         ctx.save();
+         ctx.translate(sx, sy - h);
+@@ -1114,7 +1113,7 @@
+       }
+       if (u.kind === R.U_TRAIN) {
+         if (s < 0.9) continue;
+-        drawTrain(ctx, sx, sy, Math.atan2(u.y1 - u.y0, u.x1 - u.x0), Math.max(14, Math.min(40, s * 9)), color);
++        drawTrain(ctx, sx, sy, Math.atan2(u.y1 - u.y0, u.x1 - u.x0), 27, color);
+       } else if (u.kind === R.U_TRADE) {
+         if (sim.seaTradeMultiplier > 1 && mine) {
+           // Follow the heading, leaving the standard cosmetic wakes visible underneath.
+@@ -1131,7 +1130,6 @@
+           ctx.restore();
+         }
+         const prize = mine && u.capturedCargo;
+-        const held = u.boardingBy !== undefined && (mine || sim.unitById(u.boardingBy)?.owner === this.me);
+         if (prize && u.path && u.pi < u.path.length - 1) {
+           ctx.save();
+           ctx.strokeStyle = "#ffda84";
+@@ -1155,7 +1153,6 @@
+           ctx.restore();
+         }
+         drawTrade(ctx, sx, sy, ang, TRADE_LENGTH, color, t, u.uid);
+-        if (held || prize) freightMarkers.push([sx, sy, held]);
+       } else if (u.kind === R.U_TRANSPORT) {
+         const L = TRANSPORT_LENGTH;
+         {
+@@ -1271,18 +1268,6 @@
+         }
+       }
+     }
+-    for (const [x, y, held] of freightMarkers) {
+-      if (x < 0 || y < 0 || x > v.vw || y > v.vh) continue;
+-      ctx.save();
+-      ctx.fillStyle = held ? "#eff9ff" : "#ffda84";
+-      ctx.strokeStyle = "#192b40";
+-      ctx.lineWidth = 1.5;
+-      ctx.beginPath();
+-      ctx.arc(x, y - 10, 3.2, 0, TAU);
+-      ctx.fill();
+-      ctx.stroke();
+-      ctx.restore();
+-    }
+   }
+ 
+   private tag(ctx: CanvasRenderingContext2D, x: number, y: number, txt: string): void {
+@@ -1361,7 +1346,7 @@
+     }
+     if (u.nk === R.N_METEOR) {
+       ctx.save();
+-      const size = Math.max(9, Math.min(21, v.scale * 6));
++      const size = 18; // decorative sprite size in CSS px
+       const start = Math.max(0, lo - 23);
+       for (let strand = 0; strand < 3; strand++) {
+         const phase = this.reduceMotion ? 0 : this.t * 8;
+@@ -1457,7 +1442,7 @@
+       }
+       return;
+     }
+-    const L = u.nk === R.N_FIVE_CHARGE ? Math.max(12, Math.min(23, v.scale * 6)) : warhead ? Math.max(7, Math.min(14, v.scale * 3)) : Math.max(18, Math.min(42, v.scale * 9)) * (u.nk === R.N_FIVE ? 1.7 : u.nk === R.N_MEGA || u.nk === R.N_HYDROGEN || u.nk === R.N_MIRV ? 1.25 : 1);
++    const L = u.nk === R.N_FIVE_CHARGE ? 18 : warhead ? 9 : 27 * (u.nk === R.N_FIVE ? 1.7 : u.nk === R.N_MEGA || u.nk === R.N_HYDROGEN || u.nk === R.N_MIRV ? 1.25 : 1);
+     ctx.save();
+     ctx.globalCompositeOperation = "lighter";
+     ctx.globalAlpha = 0.7;
+@@ -1477,9 +1462,9 @@
+     for (const wave of this.buildWaves) {
+       const [screenX, screenY] = view.toScreen(wave.x, wave.y);
+       const age = (now - wave.at) / lifetime;
+-      const pixel = Math.max(4, Math.min(7, Math.round(view.scale * 1.5)));
++      const pixel = 5;
+       const x = Math.round(screenX / pixel) * pixel, y = Math.round(screenY / pixel) * pixel;
+-      const radius = (12 + Math.min(93, 36 + view.scale * 8) * (1 - (1 - age) ** 1.65)) / pixel;
++      const radius = (12 + 60 * (1 - (1 - age) ** 1.65)) / pixel;
+       const width = Math.max(1, (10 - age * 5) / pixel);
+       const half = Math.ceil(radius + width + 3);
+       const margin = half * pixel;
+@@ -1919,7 +1904,7 @@
+       if (!o.alive || o.spawnTile < 0 || o.kind === R.KIND_TRIBE || sim.owner[o.spawnTile] !== o.id) continue;
+       const [sx, sy] = v.toScreen(sim.map.x(o.spawnTile) + 0.5, sim.map.y(o.spawnTile) + 0.5);
+       if (sx < -20 || sy < -20 || sx > v.vw + 20 || sy > v.vh + 20) continue;
+-      const u = Math.max(5, Math.min(11, v.scale * 2.2));
++      const u = 6.6; // constant on-screen crown, not part of the structure sprite
+       ctx.fillStyle = o.id === this.me ? "#ffcc00" : "#f2f4f7";
+       ctx.strokeStyle = "rgba(0,0,0,0.6)";
+       ctx.lineWidth = 1.2;
