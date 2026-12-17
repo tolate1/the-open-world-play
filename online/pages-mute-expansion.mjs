@@ -17,22 +17,17 @@ function edit(filename, changes, alreadyUpdated) {
 }
 
 edit('game.ts', [
-  [/^import \{ CaptureCadence \} from "\.\/capture-cadence";\n/gm, ''],
-  [/^    this\.expansionSound\(now\);\n/gm, ''],
-  [/^  private readonly captureCadence = new CaptureCadence\(\);\n\n  private expansionSound\(now: number\): void \{\n[\s\S]*?^  \}\n\n/gm, ''],
   [/^          if \(m\.key === "land_order_expand"\) sfx\("expand"\);\n/gm, ''],
   [/^      if \(owner === 0\) sfx\("expand"\);\n/gm, ''],
-], text => !text.includes('expansionSound') && !text.includes('sfx("expand")') && !text.includes('sfx("capture-04b")'));
+], text => !text.includes('sfx("expand")'));
 edit('sound.ts', [
   [/^  \| "expand"\n/gm, ''],
-  [/^  \| "capture-04b"\n/gm, ''],
   [/^  expand: \[[^\n]*\n/gm, ''],
-  [/^  "capture-04b": \[[^\n]*\n/gm, ''],
   [/expand: "capture", /g, ''],
-  [/, "capture-04b": "capture"/g, ''],
-  [/"capture-04b", "capture-seal"/g, '"capture-seal"'],
-], text => !text.includes('"capture-04b"') && !text.includes('expand: "capture"'));
+], text => !text.includes('expand: "capture"'));
 const game = readFileSync(join(root, 'src/client/game.ts'), 'utf8');
-if (!game.includes('sfx("capture-seal")') || game.includes('sfx("expand")') || game.includes('sfx("capture-04b")'))
-  throw new Error('Territory sound smoke check failed');
-console.log('Muted land expansion and progress; full country capture chime preserved.');
+const sound = readFileSync(join(root, 'src/client/sound.ts'), 'utf8');
+if (!game.includes('this.expansionSound(now);') || !game.includes('sfx("capture-04b"') || !sound.includes('"capture-04b"') || !game.includes('sfx("capture-seal")') || game.includes('sfx("expand")')) {
+  throw new Error('Expected 04B during progress, country chime at completion, and no expansion order cue');
+}
+console.log('Muted land order cue only; original 04B progress and country capture chime preserved.');
