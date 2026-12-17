@@ -40,3 +40,4 @@ node "$root/online/pages-build-feedback.mjs" "$target"
 
 node "$root/online/pages-mute-expansion.mjs" "$target"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-match-ui.diff"
+GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-patrol-v4.diff"

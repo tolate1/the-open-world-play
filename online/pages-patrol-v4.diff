@@ -1,0 +1,399 @@
+--- a/server/main.ts
++++ b/server/main.ts
+@@ -289,7 +289,7 @@
+   ended = false;
+ 
+   constructor(config: MatchConfig, private readonly starReward: number = ONLINE_PLAY_STARS.private, private readonly ratedAccounts?: ReadonlyMap<string, string>) {
+-    this.config = { ...config, cargoNavigationV2: true, cargoBoardingV3: true };
++    this.config = { ...config, cargoNavigationV2: true, cargoBoardingV3: true, cargoPatrolV4: true };
+     if (config.ranked || config.coop) this.simulation = new Sim(serverMap(config.map), this.config);
+     this.seats = config.humans.map((hh, i) => ({ uid: hh.uid, name: hh.name, owner: i + 1, activeTicks: 0, lastOrder: -100, orders: 0, rewarded: false }));
+     matches.add(this);
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -1325,6 +1325,7 @@
+       const max = R.warshipMaxHp(ship.vet, ship.carrier);
+       targetTitle = name + " · " + t("warship_stats", { hp, max, rank: ship.vet });
+       targetHint = t("move_ship");
++      if (ship.retreating) targetTitle += " · " + t("ship_repairing");
+     }
+     set(H.targetTitle, targetTitle);
+     set(H.targetHint, targetHint);
+@@ -1753,9 +1754,11 @@
+       if (sim.map.isWater(tile)) {
+         this.s.send({ t: "move", uid: this.mode.uid, tile });
+         haptic("light");
++        // Keep the ship selected so its new patrol point and range stay visible.
+         // The confirmed sim order plays the dispatch cue.
+-      }
+-      this.setMode({ k: "none" });
++      } else {
++        this.setMode({ k: "none" });
++      }
+       return;
+     }
+     const ws = this.unitNear(sx, sy);
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -11,7 +11,7 @@
+ import { drawFrigate, drawMissile, drawTrade, drawTrain, drawTransport, drawWarship } from "./ships";
+ import { bucket, structureSize, structureSprite } from "./sprites";
+ import { ownerBuildingBadge } from "./owner-building-icons";
+-import { lang, t } from "../i18n";
++import { lang, t, t as tr } from "../i18n";
+ 
+ 
+ interface Vis {
+@@ -1218,7 +1218,20 @@
+           ctx.lineTo(sx + 5, cy);
+           ctx.stroke();
+         }
+-        if (u.uid === selected) {
++        if (u.uid === selected && mine) {
++          // The large, solid range ring follows the hull, not the patrol marker.
++          ctx.save();
++          ctx.beginPath();
++          ctx.arc(sx, sy, R.WARSHIP_RANGE * s, 0, TAU);
++          ctx.fillStyle = "rgba(151,217,248,.045)";
++          ctx.fill();
++          ctx.lineWidth = 2.5;
++          ctx.strokeStyle = "rgba(19,38,61,.38)";
++          ctx.stroke();
++          ctx.lineWidth = 1;
++          ctx.strokeStyle = "rgba(189,233,255,.82)";
++          ctx.stroke();
++          ctx.restore();
+           ctx.save();
+           ctx.translate(sx, sy);
+           ctx.rotate(t * 1.2);
+@@ -1232,18 +1245,23 @@
+           ctx.setLineDash([]);
+           if (u.patrol >= 0) {
+             const [tx, ty] = v.toScreen(sim.map.x(u.patrol) + 0.5, sim.map.y(u.patrol) + 0.5);
+-            ctx.strokeStyle = "rgba(62,136,247,0.8)";
++            ctx.save();
++            ctx.strokeStyle = "rgba(139,205,252,.9)";
+             ctx.lineWidth = 1.5;
+             ctx.setLineDash([4, 5]);
+-            ctx.lineDashOffset = -t * 20;
++            ctx.lineDashOffset = 0;
+             ctx.beginPath();
+             ctx.moveTo(sx, sy);
+             ctx.lineTo(tx, ty);
+             ctx.stroke();
+             ctx.setLineDash([]);
+             ctx.beginPath();
+-            ctx.arc(tx, ty, 5 + 2 * Math.sin(t * 5), 0, TAU);
++            ctx.arc(tx, ty, 5, 0, TAU);
++            ctx.fillStyle = "#182c46";
++            ctx.fill();
+             ctx.stroke();
++            this.tag(ctx, Math.max(50, Math.min(v.vw - 50, tx)), Math.max(11, ty - 16), tr("ship_patrol_point"));
++            ctx.restore();
+           }
+         }
+       }
+--- a/src/client/i18n.ts
++++ b/src/client/i18n.ts
+@@ -1256,7 +1256,9 @@
+   nuke_in: "INCOMING STRIKE",
+   nuke_in_sub: "{name} launched a strike. {kind}. Impact in {s} s.",
+   warship_stats: "{hp}/{max} HP · Rank {rank}",
+-  move_ship: "Tap the sea to send it there",
++  move_ship: "Tap the sea to move the patrol point",
++  ship_patrol_point: "Patrol point",
++  ship_repairing: "Returning for repairs",
+   hover_unclaimed: "Unclaimed",
+   hover_expand: "Expand toward this point",
+   hover_attack: "Attack along the shared border",
+@@ -2632,7 +2634,9 @@
+   nuke_in: "УДАР ПО ВАШЕЙ ТЕРРИТОРИИ",
+   nuke_in_sub: "{name} атакует. {kind}. До удара {s} с.",
+   warship_stats: "{hp}/{max} ОЗ · Ранг {rank}",
+-  move_ship: "Нажмите на море, чтобы отправить его туда",
++  move_ship: "Нажмите на воду, чтобы сменить точку патруля",
++  ship_patrol_point: "Точка патруля",
++  ship_repairing: "На ремонт",
+   hover_unclaimed: "Неполучено",
+   hover_expand: "Расширяться в эту сторону",
+   hover_attack: "Атаковать по общей границе",
+--- a/src/core/rules.ts
++++ b/src/core/rules.ts
+@@ -349,6 +349,9 @@
+ export const TRADE_DISPATCH_MULTIPLIER = 1.65;
+ export const TRADE_REPLACEMENT_PROTECTION = 35 * TICK_RATE;
+ export const TRADE_CAPTURE_RELOAD = 20 * TICK_RATE;
++export const PATROL_TRADE_RELOAD = TICK_RATE;
++export const PATROL_REPLACEMENT_PROTECTION = 4 * TICK_RATE;
++export const PATROL_REPLAN_TICKS = 5;
+ export const TRADE_SHORT_RANGE = 300;
+ 
+ export function warshipMaxHp(vet: number, carrier = false): number {
+--- a/src/core/sim.ts
++++ b/src/core/sim.ts
+@@ -4453,8 +4453,12 @@
+       !!this.owners[owner]?.alive && port.activeTick <= this.tick && this.map.coastBody[port.tile] > 0;
+   }
+ 
++  private get cargoPatrolV4(): boolean {
++    return this.cfg.mode === "solo" || this.cfg.cargoPatrolV4 === true;
++  }
++
+   private get cargoBoardingV3(): boolean {
+-    return this.cfg.mode === "solo" || this.cfg.cargoBoardingV3 === true;
++    return this.cargoPatrolV4 || this.cfg.cargoBoardingV3 === true;
+   }
+ 
+   private get cargoNavigationV2(): boolean {
+@@ -4683,6 +4687,7 @@
+     u.patrol = tile;
+     u.retreating = false;
+     u.manualUntil = this.tick + 50;
++    if (this.cargoPatrolV4) u.navalHoldUntil = undefined; // Player's new order takes precedence.
+     return true;
+   }
+ 
+@@ -4693,7 +4698,7 @@
+     this.msg(o.id, "good", "trade_ship_won", { name: victim.name }, victim.id);
+     const source = this.structById.get(tgt.fromSid);
+     if (source && source.owner === victim.id) {
+-      source.replacementUntil = this.tick + R.TRADE_REPLACEMENT_PROTECTION;
++      source.replacementUntil = this.tick + (this.cargoPatrolV4 ? R.PATROL_REPLACEMENT_PROTECTION : R.TRADE_REPLACEMENT_PROTECTION);
+       source.tradeCredit = Math.max(source.tradeCredit ?? 0, R.TICK_RATE);
+       source.rejections = Math.max(source.rejections, 10);
+     }
+@@ -4701,7 +4706,7 @@
+     tgt.capturedCargo = true;
+     this.setCapturedCargoRoute(tgt, prizeRoute);
+     this.tradeShips--;
+-    u.cargoRaidAt = this.tick + R.TRADE_CAPTURE_RELOAD;
++    u.cargoRaidAt = this.tick + (this.cargoPatrolV4 ? R.PATROL_TRADE_RELOAD : R.TRADE_CAPTURE_RELOAD);
+     this.fx.push({ k: "loot", x: tgt.x, y: tgt.y });
+     this.vetGain(u, 1 / 25);
+   }
+@@ -4782,11 +4787,15 @@
+       }
+     }
+     const boarding = this.cargoBoardingV3;
+-    const boardingTarget = boarding ? this.warshipTarget(u) : null;
+-    if (boardingTarget?.kind === R.U_TRADE) this.boardTrade(u, boardingTarget);
++    const patrol = this.cargoPatrolV4;
++    const boardingTarget = boarding && !patrol ? this.warshipTarget(u) : null;
++    const radius = R.WARSHIP_BOARD_RANGE;
++    const freight = patrol && !u.retreating && (u.cargoRaidAt ?? 0) <= this.tick
++      ? this.warshipTarget(u, radius, u.x, u.y, "freight", this.patrolCentre(u)) : boardingTarget;
++    if (freight?.kind === R.U_TRADE) this.boardTrade(u, freight);
+     // Fire only at warships and troop boats in the new mode; old peers retain lockstep.
+     if (this.tick - u.lastShot >= R.WARSHIP_FIRE_TICKS) {
+-      const tgt = boarding ? boardingTarget : this.warshipTarget(u);
++      const tgt = patrol ? this.warshipTarget(u) : boarding ? boardingTarget : this.warshipTarget(u);
+       const prizeRoute = !boarding && tgt?.kind === R.U_TRADE ? this.capturedCargoRoute(o.id, tgt) : null;
+       if (tgt && (tgt.kind !== R.U_TRADE || prizeRoute)) {
+         u.lastShot = this.tick;
+@@ -4814,6 +4823,7 @@
+       }
+     }
+     if (boarding && (u.navalHoldUntil ?? -1) >= this.tick) return;
++    if (patrol) { this.patrolMovement(u); return; }
+     // hunt: steer towards the nearest enemy ship inside its patrol area (re-planned every second).
+     if (!u.retreating && this.tick > u.manualUntil && (this.tick + u.uid) % 10 === 0) {
+       const patrolTarget = u.patrol >= 0
+@@ -4883,14 +4893,66 @@
+     return best;
+   }
+ 
+-  /** What warship `u` would shoot at now (also used by the renderer for its lock-on line). */
+-  warshipTarget(u: Unit, range: number = R.WARSHIP_RANGE, ox = u.x, oy = u.y): Unit | null {
++  private patrolCentre(u: Unit): readonly [number, number] {
++    return u.patrol >= 0 ? [this.map.x(u.patrol) + .5, this.map.y(u.patrol) + .5] : [u.x, u.y];
++  }
++
++  private patrolMovement(u: Unit): void {
++    const hasPath = () => !!u.path && u.pi < u.path.length - 1;
++    const movingToOrder = this.tick <= u.manualUntil && (!u.path || hasPath());
++    if (u.retreating || movingToOrder) {
++      if (hasPath()) this.sail(u, 1);
++      return;
++    }
++    const centre = this.patrolCentre(u);
++    // Look ahead even during the short boarding cooldown. Sailing and boarding
++    // are separate; an already captured freighter never keeps the warship busy.
++    const freight = this.warshipTarget(u, R.WARSHIP_RANGE, u.x, u.y, "freight", centre);
++    const combat = freight ? null : this.warshipTarget(u, R.WARSHIP_RANGE, u.x, u.y, "combat", centre);
++    const prey = freight ?? combat;
++    if ((this.tick + u.uid) % R.PATROL_REPLAN_TICKS === 0) {
++      const current = this.cargoNavCell(this.shipTile(u));
++      if (current >= 0) {
++        let target = -1;
++        if (prey) {
++          target = this.cargoNavCell(this.shipTile(prey));
++          if (freight?.path) {
++            // Lead only a few cells along the actual route, while still in patrol.
++            const ahead = freight.path[Math.min(freight.path.length - 1, freight.pi + 2)];
++            const [x, y] = this.cellCentre(ahead);
++            if ((x - centre[0]) ** 2 + (y - centre[1]) ** 2 <= R.WARSHIP_PATROL ** 2) target = ahead;
++          }
++        } else if (u.patrol >= 0) {
++          target = this.nav.waterCellNear(u.patrol, this.map.navBody[current]);
++        }
++        if (target >= 0 && this.map.navBody[target] === this.map.navBody[current]) {
++          if (target === current && !prey) { u.path = null; u.pi = 0; u.prog = 0; }
++          else {
++            const path = this.nav.find(current, target, 30000, undefined, true);
++            if (path && path.length > 1) {
++              const sameLeg = u.path?.[u.pi] === path[0] && u.path?.[u.pi + 1] === path[1];
++              u.path = path;
++              u.pi = 0;
++              if (!sameLeg) u.prog = 0;
++            }
++          }
++        }
++      }
++    }
++    if (hasPath()) this.sail(u, prey ? 2 : 1);
++  }
++
++  /** Select a combat or trade target. Older relays keep the original lockstep rules. */
++  warshipTarget(u: Unit, range: number = R.WARSHIP_RANGE, ox = u.x, oy = u.y,
++    targetClass: "any" | "combat" | "freight" = this.cargoPatrolV4 ? "combat" : "any",
++    patrolCentre?: readonly [number, number]): Unit | null {
+     const r2 = range * range;
+     let best: Unit | null = null;
+     let bp = 99;
+     let bd = 0;
+     const size = R.WARSHIP_RANGE;
+     const reach = range + 16;
++    const guardBody = targetClass === "freight" ? this.map.navBody[this.cargoNavCell(this.shipTile(u))] : 0;
+     if (this.navalTick !== this.tick) {
+       this.navalTick = this.tick;
+       this.navalCells.clear();
+@@ -4915,19 +4977,22 @@
+         if (!cell) continue;
+         for (const v of cell) {
+           if (v.dead || v.owner === u.owner || this.allied(v.owner, u.owner)) continue;
++          if ((targetClass === "combat" && v.kind === R.U_TRADE) || (targetClass === "freight" && v.kind !== R.U_TRADE)) continue;
++          if (patrolCentre && (v.x - patrolCentre[0]) ** 2 + (v.y - patrolCentre[1]) ** 2 > R.WARSHIP_PATROL ** 2) continue;
+           // Owner 0 is neutral, except the Chaos event whose convoy is explicitly contestable.
+           if (!v.owner && !(v.kind === R.U_TRADE && v.missionCargo === "gold")) continue;
+           let pr: number;
+           if (v.kind === R.U_TRANSPORT) pr = 0;
+           else if (v.kind === R.U_WARSHIP) pr = 1;
+           else if (v.kind === R.U_TRADE) {
+-            if (v.capturedCargo || v.boardingBy !== undefined || v.safeUntil > this.tick || (u.cargoRaidAt ?? 0) > this.tick) continue;
++            if (v.capturedCargo || v.boardingBy !== undefined || v.safeUntil > this.tick ||
++                (targetClass !== "freight" && (u.cargoRaidAt ?? 0) > this.tick)) continue;
+             // Don't chase freight if there's nowhere to take it in this body of water.
+             const here = this.shipTile(v);
+             const body = this.cargoNavigationV2
+               ? this.map.navBody[this.cargoNavCell(here)]
+               : this.map.waterBody[here] || this.map.navBody[this.map.cellOf(here)];
+-            if (!this.navalPrizeBodies.get(u.owner)?.has(body)) continue;
++            if ((targetClass === "freight" && body !== guardBody) || !this.navalPrizeBodies.get(u.owner)?.has(body)) continue;
+             pr = 2;
+           } else continue;
+           const d = (v.x - ox) ** 2 + (v.y - oy) ** 2;
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -57,6 +57,8 @@
+   cargoNavigationV2?: boolean;
+   /** Opt-in lockstep capability for short-range, projectile-free trade boarding. */
+   cargoBoardingV3?: boolean;
++  /** Negotiates faster manual-anchor freight patrols with the relay. */
++  cargoPatrolV4?: boolean;
+   /** ticks of the spawn phase in multiplayer */
+   spawnTicks?: number;
+   chaos?: boolean;
+--- a/tools/tow-naval-qa.ts
++++ b/tools/tow-naval-qa.ts
+@@ -124,6 +124,91 @@
+     assert.deepEqual(s.fx.flatMap(f => f.k === "trade" ? [f.tile] : []), [home.tile]);
+ }
+ const tests: [string, () => void][] = [
++  ["V4 carries a steady convoy home without firing at merchants; legacy catches fewer", () => {
++    function traffic(v4: boolean) {
++      const s = fixture();
++      const [own, source, dest] = PORTS.map(([id, x, y]) => port(s, id, x, y));
++      const g = ship(s, 1, 60, 33);
++      g.manualUntil = 0;
++      s.cfg.mode = "mp";
++      s.cfg.cargoNavigationV2 = true;
++      s.cfg.cargoBoardingV3 = true;
++      s.cfg.cargoPatrolV4 = v4;
++      const convoy: Unit[] = [];
++      const times: number[] = [];
++      const stopped = new Set<number>();
++      const captured = new Set<number>();
++      const start = s.tick;
++      const before = gold(s);
++      for (let i = 0; i < 310; i++) {
++        if (i <= 104 && i % 26 === 0) {
++          const freight = cargo(s, source, dest);
++          freight.pi = 16;
++          [freight.x, freight.y] = s["cellCentre"](freight.path![freight.pi]);
++          assert.equal(freight.owner, source.owner);
++          convoy.push(freight);
++        }
++        s.step([]);
++        for (const c of convoy) {
++          if (c.boardingBy !== undefined) {
++            assert.equal(c.owner, source.owner);
++            assert.ok(Math.hypot(c.x - g.x, c.y - g.y) <= R.WARSHIP_BOARD_RANGE);
++            stopped.add(c.uid);
++          }
++          if (c.capturedCargo && !captured.has(c.uid)) {
++            assert.ok(stopped.has(c.uid), "must stop alongside before seizure");
++            assert.equal(c.toSid, own.sid);
++            captured.add(c.uid);
++            times.push(s.tick - start);
++          }
++        }
++      }
++      assert.equal(convoy.length, 5);
++      assert.ok(!s.fx.some(f => f.k === "shell" && f.capture));
++      assert.ok(convoy.every(u => u.dead), "each cargo reaches a port and despawns");
++      const capturedValue = convoy.filter(u => u.capturedCargo).reduce((sum, u) => sum + R.tradeGold(u.pathLen), 0);
++      assert.equal(netTrade(s, before, start)[0], Math.round(capturedValue));
++      return times;
++    }
++    const previous = traffic(false), current = traffic(true);
++    console.log("  PATROL", JSON.stringify({ previous, current }));
++    assert.equal(current.length, 5);
++    assert.ok(previous.length < current.length);
++    assert.ok(current.slice(1).every((time, i) => time - current[i] >= R.PATROL_TRADE_RELOAD + R.WARSHIP_BOARD_HOLD_TICKS));
++  }],
++  ["V4 a player move changes the patrol point; old-lane freight is not chased outside it", () => {
++    const s = fixture();
++    const [own, source, dest] = PORTS.map(([id, x, y]) => port(s, id, x, y));
++    const g = ship(s, 1, 115, 22);
++    const point = s.map.tile(22, 85);
++    s.step([{ t: "move", p: 1, uid: g.uid, tile: point }]);
++    assert.equal(g.patrol, point);
++    const c = cargo(s, source, dest);
++    c.x = 119; c.y = 22;
++    assert.ok(Math.hypot(c.x - g.x, c.y - g.y) <= R.WARSHIP_BOARD_RANGE);
++    s["warshipTick"](g);
++    assert.equal(c.boardingBy, undefined);
++    assert.notEqual(c.toSid, own.sid);
++    s["killUnit"](c); // The next check isolates navigation to the selected point.
++    steps(s, 220);
++    assert.ok(Math.hypot(g.x - 22.5, g.y - 85.5) <= 3);
++  }],
++  ["V4 boarding and combat fire have independent targets", () => {
++    const s = fixture();
++    const [own, source, dest] = PORTS.map(([id, x, y]) => port(s, id, x, y));
++    const g = ship(s, 1);
++    const foe = ship(s, 2, 103, 22);
++    const c = cargo(s, source, dest);
++    s.fx.length = 0;
++    s.step([]);
++    assert.equal(c.boardingBy, g.uid);
++    assert.equal(c.owner, source.owner);
++    assert.ok(s.fx.some(f => f.k === "shell" && !f.capture));
++    assert.ok(foe.hp < R.WARSHIP_HP);
++    assert.ok(!s.fx.some(f => f.k === "shell" && f.capture));
++    steps(s, R.WARSHIP_BOARD_HOLD_TICKS);
++    assert.equal(c.toSid, own.sid);
++  }],
+   ["natural dispatch through a mixed shoreline cell is intercepted and paid at home", () => naturalCargo({}, true)],
+   ["old multiplayer relay preserves the unflagged interception rule", () => naturalCargo({ mode: "mp" }, false)],
+   ["V2 multiplayer config preserves corrected shoreline targeting", () => naturalCargo({ mode: "mp", cargoNavigationV2: true }, true)],
