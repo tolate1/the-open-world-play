@@ -62,6 +62,7 @@ jobs:
           sha256sum --check online/pages-boarding.sha256
           tar -xzf online/pages-boarding.tar.gz -C corresponding-source
           node online/pages-mute-expansion.mjs corresponding-source
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-match-ui.diff"
           tar -czf site/source.tar.gz -C corresponding-source .
       - name: Read multiplayer connection
         id: multiplayer
