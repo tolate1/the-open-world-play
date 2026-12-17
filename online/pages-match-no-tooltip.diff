@@ -1,0 +1,284 @@
+diff --git a/src/client/alliance-hud.ts b/src/client/alliance-hud.ts
+index e4c10ba..d1b92c2 100644
+--- a/src/client/alliance-hud.ts
++++ b/src/client/alliance-hud.ts
+@@ -21,13 +21,13 @@ export class AllianceHud {
+       img.addEventListener("error", () => img.remove(), { once: true });
+       mark.append(img);
+     }
+-    const label = h("strong", { title: name }, name);
++    const label = h("strong", { "aria-label": name }, name);
+     const troops = h("small", { class: "active-alliance-troops" });
+     const timer = h("span", { class: "active-alliance-timer" });
+     const extend = h("button", { type: "button", class: "alliance-extend", "aria-label": t("match_ally_extend"), onclick: () => {
+       if (this.session.sim.canRenewAlliance(this.session.me, id)) this.session.send({ t: "ally", to: id });
+     } }, icon("clock"));
+-    const end = h("button", { type: "button", class: "alliance-end", title: t("match_ally_break"), "aria-label": t("match_ally_break"), onclick: () => {
++    const end = h("button", { type: "button", class: "alliance-end", "aria-label": t("match_ally_break"), onclick: () => {
+       if (this.session.sim.allianceExpiresAt(this.session.me, id) !== null)
+         this.session.send({ t: "unally", to: id });
+     } }, icon("link-off"));
+@@ -64,7 +64,7 @@ export class AllianceHud {
+       const troops = formatTroops(sim.owners[id].troops, lang);
+       if (row.troops.textContent !== troops) {
+         row.troops.textContent = troops;
+-        row.troops.title = t("match_ally_troops", { n: troops });
++        row.troops.setAttribute("aria-label", t("match_ally_troops", { n: troops }));
+         row.troops.setAttribute("aria-label", row.troops.title);
+       }
+       const label = expires === null ? t("match_ally_team") : time;
+@@ -74,7 +74,7 @@ export class AllianceHud {
+       }
+       row.actions.hidden = expires === null;
+       row.extend.disabled = !sim.canRenewAlliance(me, id);
+-      row.extend.title = row.extend.disabled ? t("match_ally_extend_hint") : t("match_ally_extend");
++      row.extend.setAttribute("aria-description", row.extend.disabled ? t("match_ally_extend_hint") : t("match_ally_extend"));
+     }
+   }
+ }
+diff --git a/src/client/game.ts b/src/client/game.ts
+index 3b9d2f7..6b96887 100644
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -461,12 +461,12 @@ export class GameScreen {
+     // ---------------------------------------------------------------- bottom dock
+     const { el: dock, slots, name, share, troops, troopsCap, troopsRate, troopsBar, ratioPct, sends, chips, gold, goldRate, compactSend, sendCount, goldBonus } =
+       battleDockParts((value) => this.setRatio(value), () => {
+-        if (!troopsRate.title) return;
++        if (!troopsRate.dataset.matchHint) return;
+         const title = lang === "ru" ? "Прирост войск в секунду" : "Troop growth per second";
+         const detail = lang === "ru"
+           ? "До первой отметки расширение может замедлить прирост. После второй прирост за секунду начинает снижаться."
+           : "Below the first mark, expansion can slow growth. After the second mark, growth per second starts to drop.";
+-        const help = h("div", null, h("strong", null, troopsRate.textContent), h("p", null, troopsRate.title), h("p", null, detail));
++        const help = h("div", null, h("strong", null, troopsRate.textContent), h("p", null, troopsRate.dataset.matchHint), h("p", null, detail));
+         modal(title, help);
+         const dialog = help.closest(".modal")!;
+         dialog.setAttribute("role", "dialog");
+@@ -517,7 +517,7 @@ export class GameScreen {
+       deckMore.classList.toggle("back", back);
+       const label = lang === "ru" ? (back ? "К первым постройкам" : "Ещё постройки") : (back ? "First buildings" : "More buildings");
+       deckMore.setAttribute("aria-label", label);
+-      deckMore.title = label;
++      deckMore.dataset.matchHint = label;
+     };
+     slots.addEventListener("scroll", updateDeck, { passive: true });
+     deckMore.onclick = () => slots.scrollTo({
+@@ -529,7 +529,7 @@ export class GameScreen {
+     const look = profileAppearance();
+     const menuLabel = t("menu");
+     const menuButton = this.menuButton = h("button", { class: "hb glass match-avatar", type: "button",
+-      title: menuLabel + " · Esc", "aria-label": menuLabel, "aria-keyshortcuts": "Escape",
++      "aria-description": menuLabel + " · Esc", "aria-label": menuLabel, "aria-keyshortcuts": "Escape",
+       onclick: () => this.openMenu() },
+       look.avatar ? avatarArt(look.avatar, look.frame) : icon("user"),
+       h("span", { class: "match-avatar-menu-mark", "aria-hidden": "true" }, icon("menu")));
+@@ -537,8 +537,8 @@ export class GameScreen {
+       "div",
+       { class: "tools" },
+       menuButton,
+-      h("button", { class: "hb glass", title: "H", "aria-label": t("help"), onclick: () => showHelp() }, icon("help")),
+-      h("button", { class: "hb glass", title: "Home", "aria-label": lang === "ru" ? "К столице" : "Center on capital", onclick: () => this.goHome() }, icon("home")),
++      h("button", { class: "hb glass", "aria-description": "H", "aria-label": t("help"), onclick: () => showHelp() }, icon("help")),
++      h("button", { class: "hb glass", "aria-description": "Home", "aria-label": lang === "ru" ? "К столице" : "Center on capital", onclick: () => this.goHome() }, icon("home")),
+     );
+     if (this.s.kind === "solo") {
+       this.speedButton = h("button", { type: "button", class: "hb glass speed-button", onclick: () => this.setSpeed(this.s.speed === 1 ? 2 : this.s.speed === 2 ? 4 : 1) });
+@@ -567,7 +567,7 @@ export class GameScreen {
+     );
+     const rankPlace = h("span");
+     const remaining = h("small", { class: "rank-remaining", hidden: true });
+-    const rank = h("button", { class: "rank glass", title: "Shift+L", "aria-keyshortcuts": "Shift+L",
++    const rank = h("button", { class: "rank glass", "aria-description": "Shift+L", "aria-keyshortcuts": "Shift+L",
+       "aria-label": t("leaderboard"), onclick: () => this.toggleLb(true) }, rankPlace, remaining);
+     const atkCount = h("span", { class: "dim" });
+     const attacks = h("div", { class: "ap-rows" });
+@@ -581,7 +581,7 @@ export class GameScreen {
+     const banner = h("div", { class: "banner match-target-banner glass", hidden: true },
+       h("div", { class: "target-copy", role: "status" }, targetTitle, shipHealth, targetHint),
+       h("button", { class: "target-cancel hb", type: "button", "aria-label": cancelTarget,
+-        title: cancelTarget, onclick: (event: MouseEvent) => this.cancelTarget(event.detail === 0) }, icon("close")));
++        "aria-description": cancelTarget, onclick: (event: MouseEvent) => this.cancelTarget(event.detail === 0) }, icon("close")));
+     const lb = h("section", { class: "lb", id: "match-leaderboard", "aria-label": t("leaderboard"), style: "display:none" });
+     rank.setAttribute("aria-controls", lb.id);
+     rank.setAttribute("aria-expanded", "false");
+@@ -593,7 +593,7 @@ export class GameScreen {
+     const spawnRing = h("i", { class: "ring", hidden: true });
+     spawnTitle.setAttribute("role", "status");
+     spawn.append(spawnTitle, spawnCount, spawnRing);
+-    const nuke = h("button", { class: "nukebar", type: "button", hidden: true, title: t("act_center"),
++    const nuke = h("button", { class: "nukebar", type: "button", hidden: true, "aria-description": t("act_center"),
+       onclick: () => { if (this.r.incomingStrikes.length) this.r.centerOn(this.r.incomingStrikes[0].tile); } },
+       h("b", null, t("nuke_in")), h("span"));
+     const header = h("div", { class: "match-header" }, tools, ctrl, spawn, right);
+@@ -667,7 +667,7 @@ export class GameScreen {
+         if (partner !== undefined) this.s.send({ t: "ally", to: partner });
+       } });
+       const findLabel = t(country ? "campaign_city_find" : "campaign_rival_find");
+-      const target = h("button", { class: "campaign-hud-target", type: "button", "aria-label": findLabel, title: findLabel, onclick: () => {
++      const target = h("button", { class: "campaign-hud-target", type: "button", "aria-label": findLabel, "aria-description": findLabel, onclick: () => {
+         const goal = country ? campaign.nextCity(sim) : campaign.nextRival(sim);
+         if (goal !== undefined) this.r.centerOn(goal, Math.max(3.2, this.r.scale));
+       } }, icon("target"), h("span", null, findLabel));
+@@ -692,7 +692,7 @@ export class GameScreen {
+           "data-boundary-source": admin?.perimeter?.source ?? admin?.source ?? "" }, boundaryNote) : null,
+         sources);
+       const toggle = h("button", { class: "campaign-hud-toggle", type: "button", "aria-controls": lower.id,
+-        "aria-expanded": "false", "aria-label": t("campaign_goal_details"), title: t("campaign_goal_details") }, icon("chev"));
++        "aria-expanded": "false", "aria-label": t("campaign_goal_details"), "aria-description": t("campaign_goal_details") }, icon("chev"));
+       toggle.addEventListener("click", () => {
+         const expanded = toggle.getAttribute("aria-expanded") !== "true";
+         toggle.setAttribute("aria-expanded", String(expanded));
+@@ -1009,8 +1009,8 @@ export class GameScreen {
+     if (time.textContent !== countdown) time.textContent = countdown;
+     time.hidden = card.clockValue.textContent === "";
+     focus.hidden = card.focus.hidden;
+-    focus.title = card.focus.title;
+-    focus.setAttribute("aria-label", card.focus.title);
++    focus.dataset.matchHint = card.focus.dataset.matchHint;
++    focus.setAttribute("aria-label", card.focus.dataset.matchHint ?? "");
+   }
+ 
+   private updateChaosCard(card: ChaosCard, event: R.ChaosEvent, report?: ChaosReport): void {
+@@ -1063,8 +1063,8 @@ export class GameScreen {
+     const areaCount = (report?.areas ?? this.chaosWarningTargets()).length;
+     card.focus.hidden = !areaCount;
+     const focusLabel = areaCount > 1 ? t("chaos_focus") + " · " + areaCount : t("chaos_focus");
+-    if (card.focus.title !== focusLabel) {
+-      card.focus.title = focusLabel;
++    if (card.focus.dataset.matchHint !== focusLabel) {
++      card.focus.dataset.matchHint = focusLabel;
+       card.focus.setAttribute("aria-label", focusLabel);
+     }
+     if (this.chaosDetail?.card === card) this.updateChaosDetail();
+@@ -1154,11 +1154,11 @@ export class GameScreen {
+     const { lower, best } = populationThresholds(me.cap);
+     const meterHint = t("population_" + populationState(population, me.cap)) + " · " + population.toFixed(0) + "% · "
+       + t("population_meter_thresholds", { min: Math.round(lower), max: Math.round(best) });
+-    if (meter.title !== meterHint) {
+-      meter.title = meterHint;
++    if (meter.dataset.matchHint !== meterHint) {
++      meter.dataset.matchHint = meterHint;
+       meter.setAttribute("role", "img");
+       meter.setAttribute("aria-label", meterHint);
+-      H.troopsRate.title = meterHint;
++      H.troopsRate.dataset.matchHint = meterHint;
+     }
+     const rateLabel = (lang === "ru" ? "Прирост войск в секунду" : "Troop growth per second") + ": " + H.troopsRate.textContent;
+     if (H.troopsRate.getAttribute("aria-label") !== rateLabel) H.troopsRate.setAttribute("aria-label", rateLabel);
+@@ -1171,7 +1171,7 @@ export class GameScreen {
+     const bonuses = [me.id === sim.machineOwner ? "NEXUS +30%" : "", relay ? "+" + Math.round(relay * 100) + "%" : "", surge ? "+50%" : "", winds ? t("chaos_port_bonus") : ""];
+     const goldRate = "+" + R.formatNum(goldPerSecond) + (H.goldBonus && lang === "ru" ? "/с" : "/s");
+     const goldBonus = bonuses.filter(Boolean).join(" · ");
+-    H.goldRate.title = [t("gold_income_15s"), goldBonus].filter(Boolean).join(" · ");
++    H.goldRate.dataset.matchHint = [t("gold_income_15s"), goldBonus].filter(Boolean).join(" · ");
+     if (H.goldBonus) {
+       set(H.goldRate, goldRate);
+       set(H.goldBonus, goldBonus);
+@@ -1195,7 +1195,7 @@ export class GameScreen {
+     H.compactSend.hidden = hideSend;
+     if (H.sendCount) set(H.sendCount, hideSend ? "" : sending);
+     else set(H.compactSend, hideSend ? "" : (lang === "ru" ? "Отпр. " : "Send ") + sending);
+-    H.compactSend.title = sendDescription;
++    H.compactSend.dataset.matchHint = sendDescription;
+     for (const b2 of BUILDS) {
+       const e = H.builds.get(b2.kind);
+       if (!e) continue;
+@@ -1270,12 +1270,12 @@ export class GameScreen {
+       H.ctrlFillLeader.style.background = `rgba(${lr},${lg},${lb2},0.55)`;
+       set(H.ctrlLeaderName, leader.name);
+       set(H.ctrlLeaderValue, caption(leader.id));
+-      H.ctrlLeader.title = leader.name + " " + H.ctrlLeaderValue.textContent;
++      H.ctrlLeader.dataset.matchHint = leader.name + " " + H.ctrlLeaderValue.textContent;
+     } else {
+       H.ctrlFillLeader.style.width = "0";
+       set(H.ctrlLeaderName, t(sim.cfg.coop ? "friends_team" : "you"));
+       set(H.ctrlLeaderValue, "");
+-      H.ctrlLeader.title = H.ctrlLeaderName.textContent ?? "";
++      H.ctrlLeader.dataset.matchHint = H.ctrlLeaderName.textContent ?? "";
+     }
+     const hold = sim.holdSeconds(me.id);
+     const objective = mode === "empire" && hold ? " · " + hold + "/" + EMPIRE_HOLD_SECONDS + "s"
+@@ -1349,7 +1349,7 @@ export class GameScreen {
+     if (shipHealth !== undefined && H.shipHealth.value !== shipHealth) H.shipHealth.value = shipHealth;
+     set(H.targetTitle, targetTitle);
+     set(H.targetHint, targetHint);
+-    if (H.targetHint.title !== targetHelp) H.targetHint.title = targetHelp;
++    if (H.targetHint.dataset.matchHint !== targetHelp) H.targetHint.dataset.matchHint = targetHelp;
+     H.banner.hidden = !targetTitle;
+     const threats = sim.units.filter(u => !u.dead && u.kind === R.U_NUKE && u.owner !== this.s.me &&
+       sim.owner[u.target] === this.s.me).sort((a, b) => (a.ticks - a.t) - (b.ticks - b.t));
+@@ -1407,9 +1407,9 @@ export class GameScreen {
+           h("span", { class: "nm" }),
+           h("b", { class: "num" }),
+           aid
+-            ? h("button", { class: "rb", type: "button", "aria-label": t("retreat"), title: t("retreat"), onclick: () => (this.s.send({ t: "retreat", aid }), sfx("retreat")) }, icon("retreat"))
++            ? h("button", { class: "rb", type: "button", "aria-label": t("retreat"), "aria-description": t("retreat"), onclick: () => (this.s.send({ t: "retreat", aid }), sfx("retreat")) }, icon("retreat"))
+             : focus
+-              ? h("button", { class: "rb", type: "button", "aria-label": t("act_center"), title: t("act_center"), onclick: () => this.r.centerOn(sim.someTile(focus)) }, icon("target"))
++              ? h("button", { class: "rb", type: "button", "aria-label": t("act_center"), "aria-description": t("act_center"), onclick: () => this.r.centerOn(sim.someTile(focus)) }, icon("target"))
+               : null,
+         );
+         this.atkRows.set(w.key, el);
+@@ -1420,10 +1420,10 @@ export class GameScreen {
+       }
+       const attackName = el.querySelector(".nm") as HTMLElement;
+       set(attackName, w.name);
+-      attackName.title = w.name;
++      attackName.dataset.matchHint = w.name;
+       const amount = el.querySelector(".num") as HTMLElement;
+       set(amount, R.formatTroops(w.troops, lang));
+-      amount.title = R.formatTroops(w.troops, lang) + " · " + t("troops");
++      amount.dataset.matchHint = R.formatTroops(w.troops, lang) + " · " + t("troops");
+       const pos: Element | null = prev ? prev.nextElementSibling : H.attacks.firstElementChild;
+       if (pos !== el) H.attacks.insertBefore(el, pos);
+       prev = el;
+@@ -1677,7 +1677,7 @@ export class GameScreen {
+       return;
+     }
+     const eyes = animatedEmoji("eyes", 18);
+-    const eye = h("div", { class: "spectator-eye glass", hidden: true, title: t("spectators_watching") }, eyes.el, h("b"));
++    const eye = h("div", { class: "spectator-eye glass", hidden: true, "aria-description": t("spectators_watching") }, eyes.el, h("b"));
+     this.el.append(eye);
+     this.stopSpectators = net.on(m => {
+       if (m.type !== "spectators") return;
+@@ -2065,7 +2065,7 @@ export class GameScreen {
+           it.name ? h("small", null, it.label, marker) : null);
+         const updateReason = (reason?: string) => {
+           marker.hidden = !reason;
+-          button.title = reason ?? "";
++          button.dataset.matchHint = reason ?? "";
+           if (reason) button.setAttribute("aria-label", [it.name ?? it.label, it.name ? it.label : "", reason].filter(Boolean).join(" · "));
+           else button.removeAttribute("aria-label");
+         };
+@@ -2085,7 +2085,7 @@ export class GameScreen {
+       const menu = h("section", { class: "touch-action-sheet glass", role: "dialog",
+         "aria-label": title || t("menu") },
+         h("header", { class: "touch-action-head" }, h("strong", null, title || t("menu")),
+-          items.some(it => it.name) ? h("span", { class: "touch-action-balance", title: t("gold") }, icon("coin"),
++          items.some(it => it.name) ? h("span", { class: "touch-action-balance", "aria-description": t("gold") }, icon("coin"),
+             h("strong", null, R.formatNum(sim.owners[me].gold))) : null, close),
+         h("div", { class: "touch-action-list", tabindex: "0", role: "group", "aria-label": title || t("menu") }, ...actions));
+       this.el.append(menu);
+@@ -2237,7 +2237,7 @@ export class GameScreen {
+     if (!this.speedButton) return;
+     this.speedButton.textContent = "×" + speed;
+     const label = t("speed") + " ×" + speed;
+-    this.speedButton.title = label;
++    this.speedButton.dataset.matchHint = label;
+     this.speedButton.setAttribute("aria-label", label);
+   }
+ 
+diff --git a/src/client/match-hud-zones.css b/src/client/match-hud-zones.css
+index d30d690..1e0b68a 100644
+--- a/src/client/match-hud-zones.css
++++ b/src/client/match-hud-zones.css
+@@ -202,7 +202,7 @@
+   :root .game[data-hud-zones="a"] :is(
+     .match-header .tools > button, .match-header .rank,
+     .dock .chip, .dock .slot:not([data-quick-item="warship"], [data-quick-item="carrier"], .shared-building-slot),
+-    .dock .deck-more, .dock .population-rate, .active-alliances summary,
++    .dock .deck-more, .active-alliances summary,
+     .alliance-actions > button, .feed .msg-actions > button, .match-target-banner .target-cancel
+   ):not(:disabled, [aria-disabled="true"], :focus-visible):hover {
+     outline: 1px solid color-mix(in srgb, var(--match-glass-ink) 55%, transparent);

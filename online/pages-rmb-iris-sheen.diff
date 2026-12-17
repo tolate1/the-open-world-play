@@ -1,0 +1,114 @@
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -47,6 +47,43 @@
+ const PHONE = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+ const PHONE_MAX_DPR = 1.5;
+ const PHONE_FRAME_MS = 32;
++const DESKTOP_RADIAL_IRIS = "(hover: hover) and (pointer: fine) and (min-width: 701px) and (min-height: 531px)";
++let radialDividerSequence = 0;
++
++/** A decorative, hit-transparent spoke halfway between each pair of commands. */
++function radialDividers(count: number): SVGSVGElement {
++  const ns = "http://www.w3.org/2000/svg";
++  const svg = document.createElementNS(ns, "svg");
++  svg.setAttribute("class", "radial-dividers");
++  svg.setAttribute("viewBox", "0 0 210 210");
++  svg.setAttribute("aria-hidden", "true");
++  svg.setAttribute("focusable", "false");
++  const defs = document.createElementNS(ns, "defs");
++  svg.append(defs);
++  const prefix = `radial-divider-${++radialDividerSequence}-`;
++  for (let i = 0; i < count; i++) {
++    const angle = -Math.PI / 2 + 2 * Math.PI * (i + .5) / count;
++    const x = Math.cos(angle), y = Math.sin(angle);
++    const coordinates = { x1: 105 + x * 29, y1: 105 + y * 29, x2: 105 + x * 103, y2: 105 + y * 103 };
++    const id = prefix + i;
++    const gradient = document.createElementNS(ns, "linearGradient");
++    gradient.setAttribute("id", id);
++    gradient.setAttribute("gradientUnits", "userSpaceOnUse");
++    const line = document.createElementNS(ns, "line");
++    for (const [k, v] of Object.entries(coordinates)) {
++      gradient.setAttribute(k, v.toFixed(3)); line.setAttribute(k, v.toFixed(3));
++    }
++    for (const [offset, opacity] of [["0%", "0"], ["28%", ".36"], ["65%", ".34"], ["100%", "0"]]) {
++      const stop = document.createElementNS(ns, "stop");
++      stop.setAttribute("offset", offset); stop.setAttribute("stop-color", "#fffaf3");
++      stop.setAttribute("stop-opacity", opacity); gradient.append(stop);
++    }
++    line.setAttribute("stroke", `url(#${id})`);
++    line.setAttribute("stroke-width", "1");
++    defs.append(gradient); svg.append(line);
++  }
++  return svg;
++}
+ const CHAOS_REEL_SPIN_TICKS = 56;
+ const CHAOS_REEL_HOLD_TICKS = 32;
+ const CHAOS_REEL_WINDOW = CHAOS_REEL_SPIN_TICKS + CHAOS_REEL_HOLD_TICKS;
+@@ -1941,7 +1978,7 @@
+   }
+ 
+   /** The action menu (right-click / long-press), or the pause menu without a position. */
+-  private openMenu(sx?: number, sy?: number, tileArg?: number, touch = false): void {
++  private openMenu(sx?: number, sy?: number, tileArg?: number, touch = false, fromRmb = false): void {
+     this.closeMenu();
+     if (this.spectating && sx !== undefined) return;
+     const sim = this.s.sim;
+@@ -2098,7 +2135,10 @@
+     // Retain the original pointer-position radial menu on desktop.
+     const dense = items.length > 7;
+     const radius = dense ? 83 : 72;
+-    const menu = h("div", { class: "radial glass" + (dense ? " dense" : "") });
++    const iris = fromRmb && !this.testMenu?.shown && !(this.s instanceof LocalSession && this.s.testMatch) &&
++      matchMedia(DESKTOP_RADIAL_IRIS).matches;
++    const menu = h("div", { class: "radial glass" + (dense ? " dense" : "") + (iris ? " radial-iris" : "") });
++    if (iris && items.length > 1) menu.append(radialDividers(items.length));
+     if (title) menu.append(h("div", { class: "rtitle glass" }, title));
+     items.forEach((it, i) => {
+       const a2 = -Math.PI / 2 + (i / items.length) * Math.PI * 2;
+@@ -2484,7 +2524,7 @@
+         this.setMode({ k: "none" });
+         return;
+       }
+-      this.openMenu(e.offsetX, e.offsetY);
++      this.openMenu(e.offsetX, e.offsetY, undefined, false, e.button === 2);
+     });
+     c.addEventListener("wheel", (e) => {
+       e.preventDefault();
+--- a/src/client/match-hud-zones.css
++++ b/src/client/match-hud-zones.css
+@@ -371,3 +371,35 @@
+ :root .game .patrol-ship-health::-webkit-progress-bar { background: #ffffff25; border-radius: 4px; }
+ :root .game .patrol-ship-health::-webkit-progress-value { background: #63dca4; border-radius: 4px; }
+ :root .game .patrol-ship-health::-moz-progress-bar { background: #63dca4; border-radius: 4px; }
++
++/* Desktop RMB only: reveal the whole glass circle through an iris, then sweep one soft highlight. */
++:root .game .radial > .radial-dividers { display: none; pointer-events: none; }
++@media (hover: hover) and (pointer: fine) and (min-width: 701px) and (min-height: 531px) {
++  :root .game .radial.radial-iris {
++    border-color: transparent;
++    animation: match-radial-iris 230ms cubic-bezier(.36,.65,.26,1) backwards;
++  }
++  :root .game .radial.radial-iris > .radial-dividers {
++    display: block; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible;
++  }
++  :root .game .radial.radial-iris::after {
++    content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
++    background: linear-gradient(132deg, transparent 37%, #fff5dc 50%, transparent 63%);
++    background-size: 240% 240%;
++    animation: match-radial-sheen 235ms cubic-bezier(.22,.62,.27,1) 69ms both;
++  }
++}
++@keyframes match-radial-iris {
++  0% { opacity: .13; clip-path: circle(8px at 50% 50%); }
++  72% { opacity: 1; clip-path: circle(104px at 50% 50%); }
++  100% { opacity: 1; clip-path: circle(160px at 50% 50%); }
++}
++@keyframes match-radial-sheen {
++  0% { opacity: 0; background-position: 90% 90%; }
++  37% { opacity: .17; }
++  100% { opacity: 0; background-position: 6% 6%; }
++}
++@media (prefers-reduced-motion: reduce) {
++  :root .game .radial.radial-iris { animation: none; }
++  :root .game .radial.radial-iris::after { display: none; }
++}

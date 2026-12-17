@@ -1,0 +1,109 @@
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -583,7 +583,8 @@
+     const reduced=this.world.reduceMotion;
+     const limit=(v: number)=>Math.min(1,Math.max(0,v));
+     const smooth=(v: number)=>{const u=limit(v);return u*u*(3-2*u);};
+-    const size=Math.max(.60,Math.min(1.40,this.scale/8.5));
++    // Fixed CSS pixels; the anchor still follows the underlying map tile.
++    const size=.60;
+     const tone=(k: number,w=0)=>`rgb(${owner.color.map(c=>Math.round(Math.min(255,c*k+w))).join(",")})`;
+     for(const r of this.captureRewards){
+       const pos=this.visible(this.sim.map.x(r.tile)+.5,this.sim.map.y(r.tile)+.5,0);
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -8,7 +8,7 @@
+ import type { Sim, Unit } from "../../core/sim";
+ import type { Fx } from "../../core/types";
+ import { Blend, FX, Particles, glow } from "./particles";
+-import { drawFrigate, drawMissile, drawTrade, drawTrain, drawTransport, drawWarship } from "./ships";
++import { TRADE_LENGTH, TRANSPORT_LENGTH, warshipLength, drawFrigate, drawMissile, drawTrade, drawTrain, drawTransport, drawWarship } from "./ships";
+ import { bucket, structureSize, structureSprite } from "./sprites";
+ import { ownerBuildingBadge } from "./owner-building-icons";
+ import { lang, t, t as tr } from "../i18n";
+@@ -368,7 +368,6 @@
+       keep.push(g);
+       const [sx, sy] = v.toScreen(g.x, g.y);
+       if (sx < -60 || sy < -60 || sx > v.vw + 60 || sy > v.vh + 60) continue;
+-      const s = v.scale;
+       ctx.save();
+       ctx.globalAlpha = 1 - k;
+       const sc = g.loot ? 1 : 1 - 0.45 * k;
+@@ -376,12 +375,12 @@
+       ctx.scale(sc, sc);
+       const tilt = g.loot ? 0 : k * 0.9 * (g.seed % 2 ? 1 : -1);
+       if (g.kind === R.U_WARSHIP) {
+-        const L = Math.max(20, Math.min(64, s * 11)) * .7;
++        const L = warshipLength(g.carrier);
+         if (g.carrier) drawWarship(ctx, 0, 0, g.ang + tilt, L, g.color, 0, null, 0, false);
+-        else drawFrigate(ctx, 0, 0, g.ang + tilt, L * 1.15, g.color, 0, false);
++        else drawFrigate(ctx, 0, 0, g.ang + tilt, L, g.color, 0, false);
+       }
+-      else if (g.kind === R.U_TRADE) drawTrade(ctx, 0, 0, g.ang + tilt, Math.max(10, Math.min(30, s * 6)), g.color, 0, g.seed);
+-      else drawTransport(ctx, 0, 0, g.ang + tilt, Math.max(13, Math.min(34, s * 6.5)), g.color, 0, false);
++      else if (g.kind === R.U_TRADE) drawTrade(ctx, 0, 0, g.ang + tilt, TRADE_LENGTH, g.color, 0, g.seed);
++      else drawTransport(ctx, 0, 0, g.ang + tilt, TRANSPORT_LENGTH, g.color, 0, false);
+       ctx.restore();
+       if (!g.loot && Math.random() < 0.35) this.parts.add(g.x + (Math.random() - 0.5) * 2, g.y + (Math.random() - 0.5) * 2, 0, 0, 0.7, 0.25, 0.5, FX.foam(), Blend.Normal, 0.8, 0, 1.5);
+     }
+@@ -720,7 +719,7 @@
+       }
+       if (s.kind === R.S_GRAVITY && (s.owner === this.me || !this.me) && s.gravityTarget !== undefined)
+         this.tacticalRing(ctx, v, s.gravityTarget, 4, "#e4b7ff", .9, "✦");
+-      const size = structureSize(s.kind, v.scale);
++      const size = structureSize(s.kind);
+       const px = bucket(size * dpr);
+       const wx = sim.map.x(s.tile) + 0.5;
+       const wy = sim.map.y(s.tile) + 0.5;
+@@ -1155,10 +1154,10 @@
+           ctx.stroke();
+           ctx.restore();
+         }
+-        drawTrade(ctx, sx, sy, ang, Math.max(10, Math.min(30, s * 6)), color, t, u.uid);
++        drawTrade(ctx, sx, sy, ang, TRADE_LENGTH, color, t, u.uid);
+         if (held || prize) freightMarkers.push([sx, sy, held]);
+       } else if (u.kind === R.U_TRANSPORT) {
+-        const L = Math.max(13, Math.min(34, s * 6.5));
++        const L = TRANSPORT_LENGTH;
+         {
+           const [tx, ty] = v.toScreen(sim.map.x(u.target) + 0.5, sim.map.y(u.target) + 0.5);
+           ctx.save();
+@@ -1192,7 +1191,7 @@
+         drawTransport(ctx, sx, sy, ang, L, color, t, mine);
+         if (s > 1.2 && u.troops > 0) this.tag(ctx, sx, sy - L * 0.6, R.formatTroops(u.troops));
+       } else if (u.kind === R.U_WARSHIP) {
+-        const L = Math.max(20, Math.min(64, s * 11)) * (u.carrier ? 1.55 : 1.15) * .7;
++        const L = warshipLength(u.carrier);
+         if (u.carrier) drawWarship(ctx, sx, sy, ang, L, color, t, vs?.aim ?? null, vs?.recoil ?? 0, mine);
+         else drawFrigate(ctx, sx, sy, ang, L, color, t, mine);
+         const hp = Math.max(0, Math.min(1, u.hp / R.warshipMaxHp(u.vet, u.carrier)));
+--- a/src/client/gfx/sprites.ts
++++ b/src/client/gfx/sprites.ts
+@@ -15,8 +15,9 @@
+   return BUCKETS[BUCKETS.length - 1];
+ }
+ 
+-export function structureSize(kind: number, zoom: number): number {
+-  const size = Math.max(13, Math.min(54, zoom * 8.5));
++export function structureSize(kind: number, _zoom?: number): number {
++  // Keep the existing size at the usual match zoom (3), in CSS pixels.
++  const size = 25.5;
+   return size * (kind === R.S_METEOR ? 1.66 : kind === R.S_VOLCANO ? 1.45 : 1);
+ }
+ 
+--- a/src/client/gfx/ships.ts
++++ b/src/client/gfx/ships.ts
+@@ -1,6 +1,13 @@
+ // Vessels, trains and missiles, drawn top-down in screen space. Each takes the centre (px), the
+ // heading (radians, 0 = east) and a length in px; `t` is the time in seconds for live motion.
+ 
++// Fixed CSS-pixel lengths from the standard match zoom (3).
++export const TRADE_LENGTH = 18;
++export const TRANSPORT_LENGTH = 19.5;
++export function warshipLength(carrier?: boolean): number {
++  return 33 * (carrier ? 1.55 : 1.15) * .7;
++}
++
+ type RGB = [number, number, number];
+ 
+ function rgb([r, g, b]: RGB, k = 1): string {
