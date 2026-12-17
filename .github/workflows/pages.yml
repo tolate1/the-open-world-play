@@ -56,6 +56,12 @@ jobs:
           node online/pages-quiet-match.mjs corresponding-source
           node online/pages-build-feedback.mjs corresponding-source
           tar -czf site/source.tar.gz -C corresponding-source .
+      - name: Apply verified merchant boarding rules
+        run: |
+          cat online/pages-boarding-part-* > online/pages-boarding.tar.gz
+          sha256sum --check online/pages-boarding.sha256
+          tar -xzf online/pages-boarding.tar.gz -C corresponding-source
+          tar -czf site/source.tar.gz -C corresponding-source .
       - name: Read multiplayer connection
         id: multiplayer
         env:

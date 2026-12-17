@@ -23,7 +23,7 @@ tar -xzf "$work/ui-update.tar.gz" -C "$work/update"
 cp -a "$work/update/source/." "$target/"
 # Match patches contain both client and authoritative simulation source.
 # Verify each overlay before unpacking it, in the same order as Pages.
-for layer in match followup; do
+for layer in match followup boarding; do
   checksum="online/pages-$layer.sha256"
   if [[ "$layer" == match ]]; then checksum="online/pages-match-assets.sha256"; fi
   (
