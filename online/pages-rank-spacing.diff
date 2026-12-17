@@ -1,0 +1,14 @@
+--- a/src/client/match-alliance-hud.css
++++ b/src/client/match-alliance-hud.css
+@@ -215,3 +215,11 @@
+   .game .dock.dock-expanded .deck-frame { margin-block-start: 4px; }
+   .game .dock.dock-expanded .quick-dock-slots { margin-block: 0; }
+ }
++
++/* Match rating only: keep the Telegram controls clear, with a tighter desktop gap. */
++@media (min-width: 1024px) {
++  html.tg-desktop.tg-fullscreen .game .match-header > .right > .rank {
++    position: relative;
++    inset-inline-start: 32px;
++  }
++}
