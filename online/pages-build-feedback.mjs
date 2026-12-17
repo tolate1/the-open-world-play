@@ -61,8 +61,8 @@ writeFileSync(cssPath, css + `
     transition-duration: 0ms !important;
   }
   :root .game :is(button[data-build-feedback], .scard button):hover > :is(.icon, .ico) {
-    translate: none;
-    scale: none;
+    translate: none !important;
+    scale: none !important;
   }
 }
 `);
