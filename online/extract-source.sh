@@ -34,3 +34,5 @@ for layer in match followup; do
   )
   tar -xzf "$work/pages-$layer.tar.gz" -C "$target"
 done
+
+node "$root/online/pages-quiet-match.mjs" "$target"
