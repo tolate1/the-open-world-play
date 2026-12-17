@@ -1,0 +1,561 @@
+--- a/CREDITS.md
++++ b/CREDITS.md
+@@ -48,3 +48,8 @@
+ Картографические данные Natural Earth (общественное достояние), названия и координаты © GeoNames, CC BY 4.0. Рельеф построен по NOAA NCEI ETOPO 2022 и Mapzen / Tilezen Terrain Tiles. Ссылки на источники, лицензии и детали обработки — в [описании географии кампании](docs/campaign-geography.md).
+ 
+ - Territory capture 04B: edited from fleurescence, [Mouth pop](https://freesound.org/people/fleurescence/sounds/573153/), CC0.
++
++### Match UI and menu audio update
++- `menu-calm-track.mp3`: [Calm Track](https://opengameart.org/content/calm-track), pmiller, CC0 1.0; loop converted to MP3 and gain reduced.
++- `match-start-soft.wav`: `confirmation_002.ogg` from [Interface Sounds](https://opengameart.org/content/interface-sounds), Kenney, CC0 1.0; gain and end fade adjusted.
++- `attack-share.wav`: `click2.wav` from [51 UI sound effects](https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks), Kenney Vleugels, CC0; gain and end fade adjusted.
+--- a/server/main.ts
++++ b/server/main.ts
+@@ -289,7 +289,7 @@
+   ended = false;
+ 
+   constructor(config: MatchConfig, private readonly starReward: number = ONLINE_PLAY_STARS.private, private readonly ratedAccounts?: ReadonlyMap<string, string>) {
+-    this.config = { ...config, cargoNavigationV2: true, cargoBoardingV3: true, cargoPatrolV4: true, cargoTargetV5: true };
++    this.config = { ...config, cargoNavigationV2: true, cargoBoardingV3: true, cargoPatrolV4: true, cargoTargetV5: true, cargoFollowupV6: true };
+     if (config.ranked || config.coop) this.simulation = new Sim(serverMap(config.map), this.config);
+     this.seats = config.humans.map((hh, i) => ({ uid: hh.uid, name: hh.name, owner: i + 1, activeTicks: 0, lastOrder: -100, orders: 0, rewarded: false }));
+     matches.add(this);
+--- a/src/client/battle-dock.ts
++++ b/src/client/battle-dock.ts
+@@ -53,7 +53,7 @@
+   const ratioLabel = h("span", null, t("attack_ratio"));
+   const ratioPct = h("span", { class: "rate pct", "aria-hidden": "true" });
+   const chips = onRatio ? ATTACK_RATIO_PRESETS.map(percent =>
+-    h("button", { type: "button", class: "chip", onclick: () => onRatio(percent / 100) }, percent + "%"),
++    h("button", { type: "button", class: "chip", "data-attack-share": "", onclick: () => onRatio(percent / 100) }, percent + "%"),
+   ) : [];
+   const sendCount = detailed ? h("strong", { class: "dk-send-count" }) : null;
+   const compactSend = sendCount
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -309,7 +309,7 @@
+     }
+     if (prevPhase === "spawn" && sim.phase === "playing") {
+       this.warBegins();
+-      sfx("start");
++      sfx("match-start-soft");
+       haptic("medium");
+     }
+     if (!this.centered && sim.owners[this.s.me]?.spawned && sim.phase === "playing") {
+@@ -492,7 +492,7 @@
+       }
+       if (!entry) continue;
+       entry.btn.dataset.quickItem = id;
+-      if (b && b.kind !== "warship") entry.btn.dataset.buildFeedback = "";
++      if (b && b.kind !== "warship" && b.kind !== "carrier") entry.btn.dataset.buildFeedback = "";
+       if (isBaseMatchItem(id)) entry.btn.dataset.baseItem = "";
+       builds.set(id, entry);
+       slots.append(entry.btn);
+@@ -1335,10 +1335,7 @@
+         this.setMode({ k: "none" });
+         return;
+       }
+-      const name = t(ship.carrier ? "s_carrier" : "s_warship");
+-      const hp = Math.max(0, ship.hp);
+-      const max = R.warshipMaxHp(ship.vet, ship.carrier);
+-      targetTitle = name + " · " + t("warship_stats", { hp, max, rank: ship.vet });
++      targetTitle = t(ship.carrier ? "s_carrier" : "s_warship");
+       targetHint = t("move_ship");
+       if (ship.retreating) targetTitle += " · " + t("ship_repairing");
+     }
+@@ -1559,6 +1556,7 @@
+         sfx(cue, m.key.startsWith("chaos_warning_") ? .42 : m.key === "chaos_pangaea_contact" ? .30 : .66, 0, "chaos");
+         continue;
+       }
++      if (m.key === "trade_ship_taken" || m.key === "trade_ship_won") continue;
+       const fresh = this.battleFeed.push(m, now, (accept) => {
+         if (m.from) this.s.send({ t: accept ? "ally" : "reject", to: m.from });
+       });
+@@ -2014,7 +2012,7 @@
+         items.push({
+           ic: b2.icon,
+           name: t("s_" + b2.kind),
+-          buildFeedback: b2.kind !== "warship",
++          buildFeedback: b2.kind !== "warship" && b2.kind !== "carrier",
+           label: R.formatNum(pl.cost),
+           f: () => {
+             const current = sim.placement(me, b2.kind, tile);
+@@ -2573,12 +2571,16 @@
+   }
+ 
+   private setRatio(v: number): void {
++    const previous = Math.round(this.ratio * 100);
+     this.ratio = Math.max(0.01, Math.min(1, v));
+     if (!this.hud) return;
+     const pctv = Math.round(this.ratio * 100);
+     this.hud.ratioPct.textContent = pctv + "%";
+     this.hud.chips.forEach(c => this.setSlotSelected(c, c.textContent === pctv + "%"));
+-    haptic("select");
++    if (pctv !== previous) {
++      haptic("select");
++      sfx("attack-share");
++    }
+   }
+ 
+ 
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -376,7 +376,7 @@
+       ctx.scale(sc, sc);
+       const tilt = g.loot ? 0 : k * 0.9 * (g.seed % 2 ? 1 : -1);
+       if (g.kind === R.U_WARSHIP) {
+-        const L = Math.max(20, Math.min(64, s * 11));
++        const L = Math.max(20, Math.min(64, s * 11)) * .7;
+         if (g.carrier) drawWarship(ctx, 0, 0, g.ang + tilt, L, g.color, 0, null, 0, false);
+         else drawFrigate(ctx, 0, 0, g.ang + tilt, L * 1.15, g.color, 0, false);
+       }
+@@ -1192,7 +1192,7 @@
+         drawTransport(ctx, sx, sy, ang, L, color, t, mine);
+         if (s > 1.2 && u.troops > 0) this.tag(ctx, sx, sy - L * 0.6, R.formatTroops(u.troops));
+       } else if (u.kind === R.U_WARSHIP) {
+-        const L = Math.max(20, Math.min(64, s * 11)) * (u.carrier ? 1.55 : 1.15);
++        const L = Math.max(20, Math.min(64, s * 11)) * (u.carrier ? 1.55 : 1.15) * .7;
+         if (u.carrier) drawWarship(ctx, sx, sy, ang, L, color, t, vs?.aim ?? null, vs?.recoil ?? 0, mine);
+         else drawFrigate(ctx, sx, sy, ang, L, color, t, mine);
+         const hp = u.hp / R.warshipMaxHp(u.vet, u.carrier);
+--- a/src/client/main.ts
++++ b/src/client/main.ts
+@@ -4,6 +4,7 @@
+ import type { FriendStatus, SocialState, S2C } from "../core/protocol";
+ import type { MatchConfig } from "../core/types";
+ import { GameScreen } from "./game";
++import { setMusicScene } from "./sound";
+ import { t } from "./i18n";
+ import { loadMap, mapEntry, mapList } from "./maps";
+ import { net, savedName } from "./net";
+@@ -179,6 +180,7 @@
+   current?.remove();
+   current = el;
+   root.prepend(el);
++  setMusicScene(el.classList.contains("game") ? "match" : "menu");
+   updateSocialUI();
+ }
+ 
+--- a/src/client/sound.ts
++++ b/src/client/sound.ts
+@@ -18,7 +18,8 @@
+   | "hatch"
+   | "retreat"
+   | "spawn"
+-  | "start"
++  | "match-start-soft"
++  | "attack-share"
+   | "capture-seal"
+   | "capture-04b"
+   | "boat"
+@@ -53,7 +54,8 @@
+   hatch: [0.32, 0, 500, 1],
+   retreat: [0.372, 0.05, 150, 2],
+   spawn: [0.380, 0.03, 120, 1],
+-  start: [0.360, 0, 1000, 1],
++  "match-start-soft": [0.30, 0, 1000, 1],
++  "attack-share": [0.27, 0, 30, 2],
+   "capture-seal": [0.340, 0, 1200, 1],
+   "capture-04b": [0.30, 0, 165, 1],
+   boat: [0.432, 0.08, 150, 2],
+@@ -80,6 +82,10 @@
+ let output: GainNode | null = null;
+ let musicGain: GainNode | null = null;
+ let musicSource: AudioBufferSourceNode | null = null;
++type MusicScene = "menu" | "match";
++let musicScene: MusicScene = "menu";
++let menuMusic: HTMLAudioElement | null = null;
++let matchMusicBuffer: AudioBuffer | null = null;
+ const buffers = new Map<Sfx, AudioBuffer>();
+ const loading = new Set<Sfx>();
+ const lastAt = new Map<Sfx, number>();
+@@ -134,14 +140,40 @@
+   setSoundVolume(value ? 0 : previous, channel);
+ }
+ 
++export function setMusicScene(scene: MusicScene): void {
++  if (scene === musicScene) return;
++  musicScene = scene;
++  if (musicSource) {
++    musicSource.stop();
++    musicSource.disconnect();
++    musicSource = null;
++  }
++  menuMusic?.pause();
++  if (ctx) syncMusic();
++}
++
+ function syncMusic(): void {
+   const volume = volumes.music.value;
+   const context = volume > 0 ? ac() : ctx;
+   if (!context || !musicGain) return;
+-  musicGain.gain.setTargetAtTime(volume * .0036, context.currentTime, .13);
++  musicGain.gain.setTargetAtTime(volume * (musicScene === "menu" ? .0030 : .0036), context.currentTime, .13);
++  if (musicScene === "menu") {
++    if (!volume) { menuMusic?.pause(); return; }
++    if (!menuMusic) {
++      // Stream the track instead of decoding four minutes into mobile RAM.
++      menuMusic = new Audio(`${import.meta.env.BASE_URL}sfx/menu-calm-track.mp3`);
++      menuMusic.loop = true;
++      menuMusic.preload = "none";
++      context.createMediaElementSource(menuMusic).connect(musicGain);
++    }
++    if (menuMusic.paused) void menuMusic.play().catch(() => {
++      // Autoplay is not available until a gesture; preloadSounds tries again.
++    });
++    return;
++  }
+   if (!volume || musicSource) return;
+   const source = context.createBufferSource();
+-  source.buffer = ambientScore(context);
++  source.buffer = matchMusicBuffer ??= ambientScore(context);
+   source.loop = true;
+   source.connect(musicGain);
+   source.start();
+@@ -180,7 +212,7 @@
+   if (!a) return;
+   loading.add(name);
+   try {
+-    const lossless: Sfx[] = ["capture-04b", "capture-seal", "hover-pop", "artillery-dry", "victory", "siren"];
++    const lossless: Sfx[] = ["capture-04b", "capture-seal", "hover-pop", "artillery-dry", "victory", "siren", "match-start-soft", "attack-share"];
+     const file = `${name}.${lossless.includes(name) ? "wav" : "mp3"}`;
+     const data = await fetch(`${import.meta.env.BASE_URL}sfx/${file}`).then((r) => r.arrayBuffer());
+     buffers.set(name, await a.decodeAudioData(data));
+--- a/src/client/ui.ts
++++ b/src/client/ui.ts
+@@ -11,10 +11,10 @@
+ /** Haptics + a tap sound for every control that did not get them from h() (D075, rule P8):
+  *  .onclick / addEventListener buttons, summaries, switches, checkboxes and sliders. */
+ export function installGlobalFeedback(): void {
+-  const selector = "button,[role=button],[role=tab],summary,a[href]";
++  const building = ".game button[data-build-feedback]";
+   document.addEventListener("pointerover", (e) => {
+     if (e.pointerType !== "mouse" || e.buttons) return;
+-    const target = e.target instanceof Element ? e.target.closest(selector) : null;
++    const target = e.target instanceof Element ? e.target.closest(building) : null;
+     if (!target || target.closest("[inert],[disabled],[aria-disabled=true]")) return;
+     if (e.relatedTarget instanceof Node && target.contains(e.relatedTarget)) return;
+     sfx("hover-pop");
+@@ -43,9 +43,11 @@
+       if (k === "onclick" && typeof v === "function") {
+         el.dataset.fb = "";
+         el.addEventListener("click", (e) => {
+-          haptic("light");
+           const el2 = e.currentTarget as HTMLElement;
+-          sfx(el2.classList.contains("back") || el2.classList.contains("x") ? "back" : el2.closest(".seg,.tabs") ? "select" : "tap");
++          if (!el2.hasAttribute("data-attack-share")) {
++            haptic("light");
++            sfx(el2.classList.contains("back") || el2.classList.contains("x") ? "back" : el2.closest(".seg,.tabs") ? "select" : "tap");
++          }
+           (v as (e: MouseEvent) => void)(e as MouseEvent);
+         });
+       } else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v as EventListener);
+--- a/src/core/rules.ts
++++ b/src/core/rules.ts
+@@ -350,6 +350,11 @@
+ export const TRADE_REPLACEMENT_PROTECTION = 35 * TICK_RATE;
+ export const TRADE_CAPTURE_RELOAD = 20 * TICK_RATE;
+ export const PATROL_TRADE_RELOAD = TICK_RATE;
++export const PATROL_FOLLOWUP_CHANCE = 0.45;
++export const PATROL_TWO_FOLLOWUPS_CHANCE = 0.12;
++export const PATROL_FOLLOWUP_RANGE = 70;
++export const PATROL_FOLLOWUP_LIFETIME = 12 * TICK_RATE;
++export const PATROL_BURST_RELOAD = 3 * TICK_RATE;
+ export const PATROL_REPLACEMENT_PROTECTION = 4 * TICK_RATE;
+ export const PATROL_REPLAN_TICKS = 5;
+ export const TRADE_SHORT_RANGE = 300;
+--- a/src/core/sim.ts
++++ b/src/core/sim.ts
+@@ -180,6 +180,9 @@
+   navalHoldUntil?: number;
+   boardingBy?: number;
+   freightTarget?: number;
++  freightFollowups?: number[];
++  freightFollowupUntil?: number;
++  freightFollowupReadyAt?: number;
+   boardingToSid?: number;
+   missionCargo?: "gold" | "troops";
+   recipient?: number;
+@@ -4454,8 +4457,12 @@
+       !!this.owners[owner]?.alive && port.activeTick <= this.tick && this.map.coastBody[port.tile] > 0;
+   }
+ 
++  private get cargoFollowupV6(): boolean {
++    return this.cfg.mode === "solo" || this.cfg.cargoFollowupV6 === true;
++  }
++
+   private get cargoTargetV5(): boolean {
+-    return this.cfg.mode === "solo" || this.cfg.cargoTargetV5 === true;
++    return this.cargoFollowupV6 || this.cfg.cargoTargetV5 === true;
+   }
+ 
+   private get cargoPatrolV4(): boolean {
+@@ -4694,10 +4701,62 @@
+     u.manualUntil = this.tick + 50;
+     if (this.cargoPatrolV4) u.navalHoldUntil = undefined; // Player's new order takes precedence.
+     if (this.cargoTargetV5) u.freightTarget = undefined;
++    if (this.cargoFollowupV6) this.clearFreightFollowups(u);
+     return true;
+   }
+ 
++  private freightScore(salt: number, uid: number): number {
++    let hash = (salt ^ uid) | 0;
++    hash = Math.imul(hash ^ (hash >>> 16), 0x7feb352d);
++    hash = Math.imul(hash ^ (hash >>> 15), 0x846ca68b);
++    return (hash ^ (hash >>> 16)) >>> 0;
++  }
++
++  private clearFreightFollowups(u: Unit): void {
++    u.freightFollowups = undefined;
++    u.freightFollowupUntil = undefined;
++    u.freightFollowupReadyAt = undefined;
++  }
++
++  private planFreightFollowups(guard: Unit, prize: Unit): void {
++    if (prize.missionCargo) return;
++    const salt = (this.cfg.seed ^ Math.imul(guard.uid, 0x85ebca77) ^ Math.imul(prize.uid, 0x9e3779b1)) | 0;
++    const roll = this.freightScore(salt, 0) / 0x100000000;
++    const count = roll < R.PATROL_TWO_FOLLOWUPS_CHANCE ? 2 : roll < R.PATROL_FOLLOWUP_CHANCE ? 1 : 0;
++    if (!count) return;
++    const ids = new Set([prize.uid]);
++    const guardCell = this.cargoNavCell(this.shipTile(guard));
++    if (guardCell < 0) return;
++    const picks: number[] = [];
++    // Snapshot existing vessels in this patrol only. No replacements are created.
++    while (picks.length < count) {
++      const candidate = this.warshipTarget(guard, R.PATROL_FOLLOWUP_RANGE, guard.x, guard.y,
++        "freight", this.patrolCentre(guard), undefined, salt, ship =>
++          !ids.has(ship.uid) && !ship.missionCargo && ship.owner > 0);
++      if (!candidate) break;
++      ids.add(candidate.uid);
++      const cell = this.cargoNavCell(this.shipTile(candidate));
++      if (cell >= 0 && this.nav.find(guardCell, cell, 2000, undefined, true) &&
++          this.capturedCargoRoute(guard.owner, candidate)) picks.push(candidate.uid);
++    }
++    if (!picks.length) return;
++    guard.freightFollowups = picks;
++    guard.freightFollowupUntil = this.tick + R.PATROL_FOLLOWUP_LIFETIME;
++    guard.freightFollowupReadyAt = this.tick + R.PATROL_TRADE_RELOAD;
++  }
++
+   private captureTrade(u: Unit, tgt: Unit, prizeRoute: { port: Structure; path: Int32Array }): void {
++    if (this.cargoFollowupV6) {
++      if (u.freightFollowups?.includes(tgt.uid)) {
++        // Selected extras never roll their own extras.
++        u.freightFollowups = u.freightFollowups.filter(uid => uid !== tgt.uid);
++        if (u.freightFollowups.length) u.freightFollowupReadyAt = this.tick + R.PATROL_TRADE_RELOAD;
++        else this.clearFreightFollowups(u);
++      } else {
++        this.clearFreightFollowups(u);
++        this.planFreightFollowups(u, tgt);
++      }
++    }
+     const o = this.owners[u.owner];
+     const victim = this.owners[tgt.owner];
+     if (victim.id) this.msg(victim.id, "bad", "trade_ship_taken", { name: o.name }, o.id);
+@@ -4713,7 +4772,8 @@
+     tgt.capturedCargo = true;
+     this.setCapturedCargoRoute(tgt, prizeRoute);
+     this.tradeShips--;
+-    u.cargoRaidAt = this.tick + (this.cargoPatrolV4 ? R.PATROL_TRADE_RELOAD : R.TRADE_CAPTURE_RELOAD);
++    u.cargoRaidAt = this.tick + (this.cargoFollowupV6 ? R.PATROL_BURST_RELOAD
++      : this.cargoPatrolV4 ? R.PATROL_TRADE_RELOAD : R.TRADE_CAPTURE_RELOAD);
+     this.fx.push({ k: "loot", x: tgt.x, y: tgt.y });
+     this.vetGain(u, 1 / 25);
+   }
+@@ -4798,7 +4858,10 @@
+     const boardingTarget = boarding && !patrol ? this.warshipTarget(u) : null;
+     const radius = R.WARSHIP_BOARD_RANGE;
+     const randomCargo = this.cargoTargetV5 ? this.pickFreightTarget(u) : null;
+-    const freight = patrol && !u.retreating && (u.cargoRaidAt ?? 0) <= this.tick
++    const freightReady = (u.cargoRaidAt ?? 0) <= this.tick ||
++      (this.cargoFollowupV6 && !!randomCargo && !!u.freightFollowups?.includes(randomCargo.uid) &&
++        (u.freightFollowupReadyAt ?? 0) <= this.tick);
++    const freight = patrol && !u.retreating && freightReady
+       ? this.cargoTargetV5 ? randomCargo : this.warshipTarget(u, radius, u.x, u.y, "freight", this.patrolCentre(u))
+       : boardingTarget;
+     if (freight?.kind === R.U_TRADE && (!this.cargoTargetV5 ||
+@@ -4908,9 +4971,29 @@
+   }
+ 
+   private pickFreightTarget(u: Unit): Unit | null {
+-    if (u.retreating) { u.freightTarget = undefined; return null; }
++    if (u.retreating) {
++      u.freightTarget = undefined;
++      if (this.cargoFollowupV6) this.clearFreightFollowups(u);
++      return null;
++    }
+     if ((u.navalHoldUntil ?? -1) >= this.tick) return null;
+     const centre = this.patrolCentre(u);
++    if (this.cargoFollowupV6 && u.freightFollowups?.length) {
++      if (this.tick < (u.freightFollowupUntil ?? 0)) {
++        // One target at a time; the stable order is sampled at the initial boarding.
++        const qualifies = (uid: number) => this.warshipTarget(u, R.WARSHIP_RANGE, u.x, u.y, "freight", centre, uid);
++        const tracked = u.freightTarget;
++        const eligible = tracked !== undefined && u.freightFollowups.includes(tracked) && qualifies(tracked)
++          ? tracked : u.freightFollowups.find(qualifies);
++        if (eligible !== undefined) {
++          u.freightTarget = eligible;
++          return this.unitById(eligible) ?? null;
++        }
++      }
++      this.clearFreightFollowups(u);
++      u.freightTarget = undefined;
++    }
++    if (this.cargoFollowupV6 && (u.cargoRaidAt ?? 0) > this.tick) return null;
+     const followingOrder = this.tick <= u.manualUntil && (!u.path || u.pi < u.path.length - 1);
+     const reach = followingOrder ? R.WARSHIP_BOARD_RANGE : R.WARSHIP_RANGE;
+     const stillEligible = u.freightTarget === undefined ? null
+@@ -4926,7 +5009,8 @@
+ 
+   private patrolMovement(u: Unit, picked: Unit | null): void {
+     const hasPath = () => !!u.path && u.pi < u.path.length - 1;
+-    const movingToOrder = this.tick <= u.manualUntil && (!u.path || hasPath());
++    const movingToOrder = this.tick <= u.manualUntil && (!u.path || hasPath())
++      && !(this.cargoFollowupV6 && !u.path && !!u.freightFollowups?.length);
+     if (u.retreating || movingToOrder) {
+       if (hasPath()) this.sail(u, 1);
+       return;
+@@ -4972,7 +5056,7 @@
+   /** Select a combat or trade target. Older relays keep the original lockstep rules. */
+   warshipTarget(u: Unit, range: number = R.WARSHIP_RANGE, ox = u.x, oy = u.y,
+     targetClass: "any" | "combat" | "freight" = this.cargoPatrolV4 ? "combat" : "any",
+-    patrolCentre?: readonly [number, number], exactUid?: number, sampleSalt?: number): Unit | null {
++    patrolCentre?: readonly [number, number], exactUid?: number, sampleSalt?: number, eligible?: (target: Unit) => boolean): Unit | null {
+     const r2 = range * range;
+     let best: Unit | null = null;
+     let bp = 99;
+@@ -5026,11 +5110,9 @@
+           } else continue;
+           const d = (v.x - ox) ** 2 + (v.y - oy) ** 2;
+           if (d > r2 || (v.kind !== R.U_WARSHIP && this.inChaosRegion("safe_passage", v.x, v.y))) continue;
++          if (eligible && !eligible(v)) continue;
+           if (sampleSalt !== undefined) {
+-            let hash = (sampleSalt ^ v.uid) | 0;
+-            hash = Math.imul(hash ^ (hash >>> 16), 0x7feb352d);
+-            hash = Math.imul(hash ^ (hash >>> 15), 0x846ca68b);
+-            const score = (hash ^ (hash >>> 16)) >>> 0;
++            const score = this.freightScore(sampleSalt, v.uid);
+             if (score < bestSample || (score === bestSample && v.uid < best!.uid)) {
+               best = v;
+               bestSample = score;
+@@ -5601,6 +5683,10 @@
+     }
+     h = (Math.imul(h, 31) + this.units.length) | 0;
+     for (const u of this.units) {
++      if (u.freightFollowups?.length) {
++        for (const part of [u.freightFollowupUntil ?? 0, u.freightFollowupReadyAt ?? 0, ...u.freightFollowups])
++          h = (Math.imul(h, 31) + part) | 0;
++      }
+       if (u.freightTarget !== undefined) {
+         h = (Math.imul(h, 31) + u.freightTarget) | 0;
+       }
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -61,6 +61,8 @@
+   cargoPatrolV4?: boolean;
+   /** Lockstep random merchant selection; retained until resolved or ineligible. */
+   cargoTargetV5?: boolean;
++  /** Opt-in for bounded follow-up boarding of real neighboring merchants. */
++  cargoFollowupV6?: boolean;
+   /** ticks of the spawn phase in multiplayer */
+   spawnTicks?: number;
+   chaos?: boolean;
+--- a/tools/tow-naval-qa.ts
++++ b/tools/tow-naval-qa.ts
+@@ -124,6 +124,95 @@
+     assert.deepEqual(s.fx.flatMap(f => f.k === "trade" ? [f.tile] : []), [home.tile]);
+ }
+ const tests: [string, () => void][] = [
++  ["V6 snapshots at most two existing nearby merchants; every bonus boards and settles normally", () => {
++    function run(seed: number, version6 = true) {
++      const s = fixture({ seed });
++      const [own, source, dest] = PORTS.map(([id,x,y]) => port(s,id,x,y));
++      const first = cargo(s,source,dest);
++      const put = (c: Unit, pi: number) => {
++        c.pi = pi;
++        [c.x,c.y] = s["cellCentre"](c.path![pi]);
++      };
++      const g = ship(s,1,Math.floor(first.x),Math.floor(first.y)+1);
++      g.manualUntil = 0;
++      const convoy = [12,16,20,24].map(pi => {
++        const c = cargo(s,source,dest);
++        put(c,pi);
++        return c;
++      });
++      const protectedCargo = cargo(s,source,dest);
++      put(protectedCargo,15);
++      protectedCargo.safeUntil = s.tick + 500;
++      if (!version6) { s.cfg.mode = "mp"; s.cfg.cargoTargetV5 = true; }
++      g.freightTarget = first.uid;
++      const start = s.tick, before = gold(s);
++      s.fx.length = 0;
++      s.step([]);
++      assert.equal(first.boardingBy,g.uid);
++      steps(s,R.WARSHIP_BOARD_HOLD_TICKS);
++      assert.equal(first.toSid,own.sid);
++      assert.equal(first.owner,1);
++      const picks = g.freightFollowups?.slice() ?? [];
++      if (!version6) {
++        assert.deepEqual(picks,[]);
++        assert.equal(g.cargoRaidAt,s.tick + R.PATROL_TRADE_RELOAD - 1);
++        return { count: 0, hash:s.hash() };
++      }
++      assert.ok(picks.length <= 2);
++      assert.deepEqual(picks.filter(uid => !convoy.some(u => u.uid === uid)),[]);
++      assert.equal(new Set(picks).size,picks.length);
++      assert.equal(s.units.length, 7, "the plan creates no new ships");
++      const late = cargo(s,source,dest);
++      put(late,18);
++      assert.ok(!picks.includes(late.uid),"late ships cannot join a running chain");
++      const followups = convoy.filter(c => picks.includes(c.uid));
++      const contacted = new Set<number>();
++      const completed = new Set<number>();
++      const initialTick = s.tick;
++      for(let elapsed=0;elapsed<220;elapsed++){
++        s.step([]);
++        for (const c of followups) {
++          if(c.boardingBy === g.uid){
++            assert.equal(c.owner,2);
++            assert.ok(Math.hypot(c.x-g.x,c.y-g.y) <= R.WARSHIP_BOARD_RANGE);
++            contacted.add(c.uid);
++          }
++          if(c.capturedCargo && !completed.has(c.uid)){
++            assert.ok(contacted.has(c.uid),"bonus must approach and stop before capture");
++            assert.equal(c.toSid,own.sid);
++            completed.add(c.uid);
++            assert.ok((g.freightFollowups ?? []).every(uid => picks.includes(uid)),"bonus capture never creates a new list");
++          }
++        }
++        // Finish the initial sequence without conflating a later independent raid.
++        if (completed.size === picks.length) {
++          assert.deepEqual(g.freightFollowups ?? [],[]);
++          for (const other of [...convoy, late]) if(!picks.includes(other.uid)) assert.ok(!other.capturedCargo);
++          g.cargoRaidAt = s.tick + 1000;
++          break;
++        }
++      }
++      assert.ok(!s.fx.some(f => f.k === "shell"),"no projectiles against any merchant");
++      assert.ok(s.tick >= initialTick);
++      for (const c of [first, ...followups.filter(c=>c.capturedCargo)]) throughDelivery(s,c,500);
++      const captured = [first, ...convoy, late].filter(c=>c.capturedCargo);
++      const awarded = captured.reduce((total,c)=>total+R.tradeGold(c.pathLen)*(c.tradeMultiplier ?? 1),0);
++      assert.equal(netTrade(s,before,start)[0],Math.round(awarded));
++      return { count:picks.length, completed:completed.size, hash:s.hash() };
++    }
++    const seen = new Set<number>();
++    let fullChain = 0;
++    for(let seed=1;seed<=45;seed++){
++      const attempt=run(seed);
++      seen.add(attempt.count);
++      if(attempt.count===2&&attempt.completed===2) fullChain=seed;
++    }
++    assert.deepEqual([...seen].sort(),[0,1,2],"deterministic input seeds cover each chance outcome");
++    assert.ok(fullChain,"two real bonus merchants were boarded and delivered in a single sequence");
++    assert.deepEqual(run(fullChain),run(fullChain),"same seed/state yields identical results and hashes");
++    assert.equal(run(fullChain,false).count,0,"older V5 peers never join this feature");
++    console.log("  FOLLOWUPS seed",fullChain,"completed both bonus boardings");
++  }],
+   ["V5 picks different eligible merchants on different seeds, not merely the closest", () => {
+     const picked = new Set<number>();
+     for (let seed = 1; seed <= 30; seed++) {

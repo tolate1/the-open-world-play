@@ -43,3 +43,7 @@ GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-s
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-patrol-v4.diff"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-capture-flag.diff"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-cargo-target-v5.diff"
+GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-naval-ui-audio.diff"
+cat "$root"/online/pages-audio-polish-part-* > "$work/pages-audio-polish.tar.gz"
+(cd "$work"; sed "s@online/@@" "$root/online/pages-audio-polish.sha256" | sha256sum --check)
+tar -xzf "$work/pages-audio-polish.tar.gz" -C "$target"
