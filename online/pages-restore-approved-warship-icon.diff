@@ -1,0 +1,67 @@
+--- a/src/client/battle-dock.ts
++++ b/src/client/battle-dock.ts
+@@ -3,7 +3,6 @@
+ import { t } from "./i18n";
+ import { h, icon } from "./ui";
+ import { ATTACK_RATIO_PRESETS } from "./attack-ratio";
+-import { FRIGATE_HULL } from "./gfx/ships";
+ import { dockBuildingGlyph } from "./gfx/owner-building-icons";
+ 
+ import { TACTICAL, TACTICAL_KEYS } from "../core/arsenal";
+@@ -86,7 +85,7 @@
+   const hotkey = h("i", { class: "key" }, key);
+   const structure = R.STRUCT_NAMES.findIndex(name => name === matchBuild);
+   const sharedFace = matchBuild !== undefined || animateMatchSlot;
+-  const symbol = structure >= 0 ? dockBuildingGlyph(structure, icon(ic)) : matchBuild === "warship" ? frigateDockGlyph() : icon(ic);
++  const symbol = matchBuild === "warship" ? dockWarshipGlyph() : structure >= 0 ? dockBuildingGlyph(structure, icon(ic)) : icon(ic);
+   const contents = sharedFace
+     ? [h("span", { class: "build-slot-face" }, hotkey, count, symbol, cost)]
+     : [hotkey, count, symbol, cost];
+@@ -105,17 +104,18 @@
+   return { btn, cost, count, hotkey };
+ }
+ 
+-function frigateDockGlyph(): SVGSVGElement {
++/** Curved frigate silhouette, only for the lower match dock. */
++function dockWarshipGlyph(): SVGSVGElement {
+   const ns = "http://www.w3.org/2000/svg";
+   const svg = document.createElementNS(ns, "svg");
+-  svg.setAttribute("class", "icon dock-frigate-glyph");
++  svg.setAttribute("class", "icon dock-warship-glyph");
++  svg.setAttribute("viewBox", "0.5 0.9 23 23");
+   svg.setAttribute("aria-hidden", "true");
+-  svg.setAttribute("viewBox", "4 4 88 56");
+-  const hull = document.createElementNS(ns, "path");
+-  // Same overhead hull as the map, with one simplified bridge cut-out for small sizes.
+-  hull.setAttribute("d", FRIGATE_HULL + " M27 26 H52 L60 32 L52 38 H27 Z");
+-  hull.setAttribute("fill", "currentColor");
+-  hull.setAttribute("fill-rule", "evenodd");
+-  svg.append(hull);
++  svg.style.stroke = "none";
++  const shape = document.createElementNS(ns, "path");
++  shape.setAttribute("fill", "currentColor");
++  shape.setAttribute("fill-rule", "evenodd");
++  shape.setAttribute("d", "M1.11 14.58C.91 14.22 1.12 13.92 1.57 13.92h3.72c.58 0 .89-.17 1.19-.62l1.18-1.77c.24-.37.57-.56 1.02-.56h.57l.58-2.27c.12-.46.41-.72.91-.72h.51l.32-1.81c.07-.38.23-.53.53-.51.3.02.46.21.5.58l.16 1.74h.57c.47 0 .82.2 1.08.65l2.57 4.7h.45l.64-1.06c.14-.22.33-.33.61-.33h1.04l1.53-.54c.34-.12.64 0 .75.27.1.25-.01.48-.33.63l-1.43.67 2.22-.36c.45-.08.66.2.39.55l-2.62 3.42c-.83 1.09-1.79 1.57-3.38 1.71-4.1.37-8.57.4-12.14.04-1.04-.11-1.8-.51-2.39-1.29L1.11 14.58Z");
++  svg.append(shape);
+   return svg;
+ }
+--- a/src/client/match-hud-zones.css
++++ b/src/client/match-hud-zones.css
+@@ -360,8 +360,6 @@
+   :root .game .dock .shared-building-slot > .build-slot-face::after { display: none; }
+ }
+ 
+-/* Match dock uses the frigate silhouette and the same monochrome palette as buildings. */
+-:root .game .dock .dock-frigate-glyph { width: 20px; height: 20px; flex: none; }
+ :root .game .patrol-ship-health {
+   display: block; width: min(112px, 100%); height: 5px; margin: 3px 0;
+   overflow: hidden; border: 0; border-radius: 4px; appearance: none;
+@@ -488,6 +486,8 @@
+   --slot-price-height: 12px;
+   --slot-price-bottom: 3px;
+ }
++/* The approved slot 7 glyph is slightly larger, with the same icon-row center. */
++:root .game .dock .quick-dock-slots > .slot[data-quick-item="warship"] { --slot-glyph-size: 24px; }
+ :root .game .dock .quick-dock-slots > .slot > .build-slot-face > .icon {
+   position: absolute;
+   inset-block-start: calc((100% - var(--slot-price-height) - var(--slot-price-bottom) - var(--slot-glyph-size)) / 2);
