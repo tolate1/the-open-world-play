@@ -1,0 +1,42 @@
+--- a/src/client/battle-dock.ts
++++ b/src/client/battle-dock.ts
+@@ -90,5 +90,15 @@
+     : [hotkey, count, symbol, cost];
+   const btn = h("button", { type: "button", class: "slot" + (nuke ? " nuke" : "") + (structure >= 0 ? " shared-building-slot" : ""),
+     title, "aria-label": title, onclick: onClick, disabled: !onClick }, ...contents);
++  if (structure >= 0) {
++    // Native :active is deferred on some touch scrollers. Pointer cancel keeps swipes native.
++    const clearPress = () => btn.removeAttribute("data-build-pressed");
++    btn.addEventListener("pointerdown", e => {
++      if (e.pointerType === "touch" && e.isPrimary && !btn.disabled && btn.getAttribute("aria-disabled") !== "true")
++        btn.dataset.buildPressed = "";
++    }, { passive: true });
++    for (const event of ["pointerup", "pointercancel", "lostpointercapture", "pointerleave", "blur"])
++      btn.addEventListener(event, clearPress);
++  }
+   return { btn, cost, count, hotkey };
+ }
+--- a/src/client/match-hud-zones.css
++++ b/src/client/match-hud-zones.css
+@@ -318,18 +318,18 @@
+   mask: var(--dock-building-mask) center / 90% 90% no-repeat;
+ }
+ @media (hover: hover) and (pointer: fine) {
+-  :root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"], :active):hover > .build-slot-face {
++  :root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"], :active, [data-build-pressed]):hover > .build-slot-face {
+     background: color-mix(in srgb, var(--match-glass-ink) var(--build-slot-tint), var(--build-slot-bg));
+     border-color: color-mix(in srgb, var(--match-glass-ink) var(--build-slot-rim), transparent);
+     box-shadow: inset 0 1px 0 color-mix(in srgb, var(--match-glass-ink) 32%, transparent);
+   }
+ }
+ @media (hover: hover) and (pointer: fine) and (min-width: 601px) and (min-height: 531px) {
+-  :root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"], :active):hover > .build-slot-face {
++  :root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"], :active, [data-build-pressed]):hover > .build-slot-face {
+     transform: translateY(var(--build-slot-lift));
+   }
+ }
+-:root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"]):active > .build-slot-face {
++:root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"]):is(:active, [data-build-pressed]) > .build-slot-face {
+   transform: translateY(1px) scale(.98);
+   background: color-mix(in srgb, var(--match-glass-ink) 19%, var(--build-slot-bg));
+ }
