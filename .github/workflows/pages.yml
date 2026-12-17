@@ -86,6 +86,7 @@ jobs:
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-finished-update.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-naval-tracer.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-map-label-layout.diff"
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-captured-cargo-visual.diff"
           tar -czf site/source.tar.gz -C corresponding-source .
       - name: Read multiplayer connection
         id: multiplayer
@@ -121,6 +122,8 @@ jobs:
           npm ci --no-audit --no-fund
           npx tsc --noEmit
           node --import tsx tools/tow-naval-qa.ts
+          npx --no-install esbuild tools/tow-captured-wake-qa.mjs --bundle --platform=node --format=esm --loader:.png=dataurl --outfile=/tmp/tow-captured-wake-qa.mjs
+          node /tmp/tow-captured-wake-qa.mjs
           node --import tsx tools/tow-naval-tracer-qa.ts
           node --import tsx tools/tow-match-feedback-qa.ts
           VITE_TOW_RELEASE_ID="${GITHUB_SHA:0:7}" npx vite build --mode sites --base=/the-open-world-play/

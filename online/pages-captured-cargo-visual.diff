@@ -1,0 +1,86 @@
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1026,6 +1026,7 @@
+       }
+       if (u.kind !== R.U_TRADE && u.missionCargo) this.tag(ctx, sx, sy - 15, u.missionCargo === "gold" ? "◆" : "+");
+       const loadout = sim.owners[u.owner].loadout;
++      const prizeCargo = u.kind === R.U_TRADE && u.capturedCargo === true;
+       const wakeFinish = finishFor("wake", loadout?.wake);
+       if (u.kind === R.U_CARGO_PLANE) {
+         const heading = Math.atan2(u.y1 - u.y0, u.x1 - u.x0);
+@@ -1066,7 +1067,8 @@
+         vs.recoil = Math.max(0, vs.recoil - 0.08);
+         // wake foam behind moving ships
+         const moving = dx * dx + dy * dy > 0.0004;
+-        if (u.kind === R.U_WARSHIP || u.kind === R.U_TRADE || u.kind === R.U_TRANSPORT) {
++        if (prizeCargo && vs.wakePath?.length) vs.wakePath.length = 0;
++        if (!prizeCargo && (u.kind === R.U_WARSHIP || u.kind === R.U_TRADE || u.kind === R.U_TRANSPORT)) {
+           const path = vs.wakePath ??= [];
+           const tip: [number, number] = [wx, wy];
+           const last = path.at(-1);
+@@ -1096,7 +1098,7 @@
+               this.reduceMotion ? 0 : t, wakeFinish.rgb ? 1.45 : 1.9, true);
+             else {
+               const [red, green, blue] = sim.owners[u.owner].color;
+-              const tint = u.kind === R.U_TRADE && u.capturedCargo ? "255,218,132" : `${red},${green},${blue}`;
++              const tint = `${red},${green},${blue}`;
+               const [tx, ty] = points[0], [hx, hy] = points[points.length - 1];
+               if (Math.hypot(hx - tx, hy - ty) >= 2) {
+                 const trail = ctx.createLinearGradient(tx, ty, hx, hy);
+@@ -1121,7 +1123,7 @@
+       const finish = u.kind === R.U_WARSHIP ? finishFor("ship", loadout?.ship) : u.kind === R.U_TRAIN ? finishFor("rail", loadout?.rail) : undefined;
+       const color: [number, number, number] = finish ? finishRgb(finish, this.reduceMotion ? 0 : t) : [r, g, b];
+       const mine = u.owner === this.me;
+-      if (mine && (u.kind === R.U_TRANSPORT || u.kind === R.U_TRADE || u.kind === R.U_WARSHIP) && sim.stormAt(u.x, u.y)) {
++      if (mine && !prizeCargo && (u.kind === R.U_TRANSPORT || u.kind === R.U_TRADE || u.kind === R.U_WARSHIP) && sim.stormAt(u.x, u.y)) {
+         ctx.save();
+         ctx.translate(sx, sy);
+         ctx.rotate(ang);
+@@ -1137,7 +1139,7 @@
+         if (s < 0.9) continue;
+         drawTrain(ctx, sx, sy, Math.atan2(u.y1 - u.y0, u.x1 - u.x0), 27, color);
+       } else if (u.kind === R.U_TRADE) {
+-        if (sim.seaTradeMultiplier > 1 && mine) {
++        if (sim.seaTradeMultiplier > 1 && mine && !prizeCargo) {
+           // Follow the heading, leaving the standard cosmetic wakes visible underneath.
+           ctx.save();
+           ctx.translate(sx, sy);
+--- /dev/null
++++ b/tools/tow-captured-wake-qa.mjs
+@@ -0,0 +1,36 @@
++import assert from "node:assert/strict";
++globalThis.window = { addEventListener() {} };
++globalThis.document = { documentElement: {}, addEventListener() {} };
++globalThis.Path2D = class {};
++const { World } = await import("../src/client/gfx/world.ts");
++const R = await import("../src/core/rules.ts");
++const ignores = [() => false, () => true];
++for (const stormAt of ignores) {
++  const events = [];
++  const ctx = new Proxy({ globalAlpha: 1 }, {
++    get(state, key) {
++      if (key in state) return state[key];
++      if (key === "createLinearGradient") return () => ({ addColorStop() { events.push("wake"); } });
++      if (key === "stroke") return shape => events.push(shape ? "hull" : state.strokeStyle);
++      return () => {};
++    },
++  });
++  const unit = { uid: 5, capturedCargo: false, kind: R.U_TRADE, owner: 1, x: 90, y: 80 };
++  const sim = { units: [unit], tick: 0, owners: [{}, { color: [25, 80, 190] }], stormAt, seaTradeMultiplier: 2 };
++  const world = new World(sim, 1);
++  const view = { scale: 4, vw: 1000, vh: 800, cx: 0, cy: 0, toScreen: (x, y) => [4 * x, 4 * y] };
++  const step = () => {
++    world.begin(++sim.tick * 100);
++    world.drawUnits(ctx, view, 1, -1);
++    unit.x += 1;
++  };
++  step(); step(); step(); step();
++  assert.ok(events.includes("wake"), "ordinary trade ships still show the wake");
++  assert.ok(events.includes("#ffd579"), "ordinary boosted trade still shows its effect");
++  assert.equal(events.includes("#dcecf1b5"), stormAt(), "ordinary storm effect remains");
++  unit.capturedCargo = true;
++  events.length = 0;
++  step(); step(); step();
++  assert.deepEqual([...new Set(events)], ["hull"], "captured merchant keeps the hull but draws no travel lines");
++}
++console.log("Captured merchants drop all travel lines, only after capture; normal wake, boost, and storm effects remain.");
