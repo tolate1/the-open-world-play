@@ -37,3 +37,5 @@ done
 
 node "$root/online/pages-quiet-match.mjs" "$target"
 node "$root/online/pages-build-feedback.mjs" "$target"
+
+node "$root/online/pages-mute-expansion.mjs" "$target"

@@ -61,6 +61,7 @@ jobs:
           cat online/pages-boarding-part-* > online/pages-boarding.tar.gz
           sha256sum --check online/pages-boarding.sha256
           tar -xzf online/pages-boarding.tar.gz -C corresponding-source
+          node online/pages-mute-expansion.mjs corresponding-source
           tar -czf site/source.tar.gz -C corresponding-source .
       - name: Read multiplayer connection
         id: multiplayer
