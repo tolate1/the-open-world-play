@@ -1,0 +1,304 @@
+--- a/src/client/gfx/owner-building-icons.ts
++++ b/src/client/gfx/owner-building-icons.ts
+@@ -1,4 +1,4 @@
+-// Only the map renderer uses these badges. R/G in the RGBA texture encode background and glyph
++// Map badges and dock silhouettes share the same source. R/G encode background and glyph
+ // coverage; A defines the antialiased exterior. Player colour never touches glyph or outer ink.
+ import { S_CITY, S_FACTORY, S_SAM, S_SILO, S_PORT, S_DEFENSE, S_ARTILLERY, S_AIRPORT, S_LASER } from "../../core/rules";
+ import city from "./building-icons/city.png";
+@@ -10,10 +10,13 @@
+ import artillery from "./building-icons/artillery.png";
+ import airport from "./building-icons/airport.png";
+ import laser from "./building-icons/laser.png";
++import { structureSprite } from "./sprites";
+ 
+ type RGB = readonly [number, number, number];
+ const urls = new Map([[S_CITY, city], [S_FACTORY, factory], [S_SAM, sam], [S_SILO, silo], [S_PORT, port], [S_DEFENSE, fort], [S_ARTILLERY, artillery], [S_AIRPORT, airport], [S_LASER, laser]]);
+-const pending = new Map<number, ImageData | null>();
++const masks = new Map<number, ImageData>();
++const pending = new Map<number, Promise<ImageData | undefined>>();
++const dockMasks = new Map<number, string>();
+ const sprites = new Map<string, HTMLCanvasElement>();
+ const ink = [23, 17, 27], glyph = [246, 243, 240];
+ 
+@@ -35,20 +38,8 @@
+   const cached = sprites.get(key);
+   if (cached) return cached;
+ 
+-  if (!pending.has(kind)) {
+-    pending.set(kind, null);
+-    const img = new Image();
+-    img.addEventListener("load", () => {
+-      const el = document.createElement("canvas");
+-      el.width = img.naturalWidth; el.height = img.naturalHeight;
+-      const ctx = el.getContext("2d")!;
+-      ctx.drawImage(img, 0, 0);
+-      pending.set(kind, ctx.getImageData(0, 0, el.width, el.height));
+-    }, { once: true });
+-    img.src = url;
+-  }
+-  const mask = pending.get(kind);
+-  if (!mask) return;
++  const mask = masks.get(kind);
++  if (!mask) { void loadBuildingMask(kind, url); return; }
+   const el = document.createElement("canvas");
+   el.width = mask.width; el.height = mask.height;
+   const ctx = el.getContext("2d")!;
+@@ -66,3 +57,74 @@
+   if (sprites.size > 320) sprites.delete(sprites.keys().next().value!);
+   return el;
+ }
++
++function loadBuildingMask(kind: number, url: string): Promise<ImageData | undefined> {
++  const cached = pending.get(kind);
++  if (cached) return cached;
++  const request = new Promise<ImageData | undefined>(resolve => {
++    const img = new Image();
++    img.addEventListener("load", () => {
++      try {
++        const canvas = document.createElement("canvas");
++        canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
++        const ctx = canvas.getContext("2d")!;
++        ctx.drawImage(img, 0, 0);
++        const mask = ctx.getImageData(0, 0, canvas.width, canvas.height);
++        masks.set(kind, mask);
++        resolve(mask);
++      } catch { resolve(undefined); }
++    }, { once: true });
++    img.addEventListener("error", () => resolve(undefined), { once: true });
++    img.src = url;
++  });
++  pending.set(kind, request);
++  return request;
++}
++
++/** The actual map symbol without its owner-coloured badge; keep the old icon if loading fails. */
++export function dockBuildingGlyph(kind: number, fallback: Node): HTMLElement {
++  const el = document.createElement("span");
++  el.className = "icon dock-building-glyph";
++  el.setAttribute("aria-hidden", "true");
++  el.append(fallback);
++  const setMask = (mask: string) => {
++    el.style.setProperty("--dock-building-mask", `url("${mask}")`);
++    el.dataset.maskReady = "";
++    el.replaceChildren();
++  };
++  const usePixels = (pixels: ImageData, encodedBadge: boolean) => {
++    const cached = dockMasks.get(kind);
++    if (cached) { setMask(cached); return; }
++    const { width, height, data } = pixels;
++    const coverage = (i: number) => encodedBadge ? data[i + 1] * data[i + 3] / 255 : data[i + 3];
++    let x0 = width, y0 = height, x1 = -1, y1 = -1;
++    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
++      if (coverage((y * width + x) * 4) < 3) continue;
++      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
++    }
++    if (x1 < x0 || y1 < y0) return;
++    const w = x1 - x0 + 1, h = y1 - y0 + 1, side = Math.max(w, h) + 2;
++    const canvas = document.createElement("canvas"); canvas.width = canvas.height = side;
++    const ctx = canvas.getContext("2d")!;
++    const glyph = ctx.createImageData(side, side);
++    const ox = Math.floor((side - w) / 2), oy = Math.floor((side - h) / 2);
++    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
++      glyph.data[((oy + y) * side + ox + x) * 4 + 3] = coverage(((y0 + y) * width + x0 + x) * 4);
++    }
++    ctx.putImageData(glyph, 0, 0);
++    const mask = canvas.toDataURL();
++    dockMasks.set(kind, mask); setMask(mask);
++  };
++  const cached = dockMasks.get(kind), url = urls.get(kind);
++  if (cached) setMask(cached);
++  else if (url) {
++    const decoded = masks.get(kind);
++    if (decoded) usePixels(decoded, true);
++    else void loadBuildingMask(kind, url).then(mask => { if (mask) usePixels(mask, true); });
++  } else {
++    // Specials without a map PNG use the same procedural artwork, minus its plate.
++    const sprite = structureSprite(kind, [160, 160, 160], 64, undefined, 0, true);
++    usePixels(sprite.getContext("2d")!.getImageData(0, 0, sprite.width, sprite.height), false);
++  }
++  return el;
++}
+--- a/src/client/gfx/sprites.ts
++++ b/src/client/gfx/sprites.ts
+@@ -7,6 +7,7 @@
+ type RGB = [number, number, number];
+ 
+ const cache = new Map<string, HTMLCanvasElement>();
++const bareGlyph = new WeakSet<CanvasRenderingContext2D>();
+ const BUCKETS = [14, 18, 22, 28, 36, 46, 58, 72];
+ 
+ export function bucket(px: number): number {
+@@ -25,9 +26,9 @@
+ }
+ 
+ /** The cached static icon of a structure, `size` px across (device pixels). */
+-export function structureSprite(kind: number, color: RGB, size: number, finish?: Finish, time = 0): HTMLCanvasElement {
++export function structureSprite(kind: number, color: RGB, size: number, finish?: Finish, time = 0, glyphOnly = false): HTMLCanvasElement {
+   const phase = finish?.rgb ? Math.floor(time * 10) % 24 : 0;
+-  const key = `${kind}|${color.join(",")}|${size}|${finish?.id ?? ""}|${phase}`;
++  const key = `${kind}|${color.join(",")}|${size}|${finish?.id ?? ""}|${phase}${glyphOnly ? "|glyph" : ""}`;
+   let c = cache.get(key);
+   if (c) return c;
+   const pad = Math.ceil(size * 0.25);
+@@ -38,6 +39,7 @@
+   x.scale(size / 2, size / 2); // unit box -1..1
+   x.lineJoin = "round";
+   x.lineCap = "round";
++  if (glyphOnly) bareGlyph.add(x);
+   DRAW[kind](x, color, phase && finish ? { ...finish, hue: finish.hue + phase * 15 } : finish);
+   cache.set(key, c);
+   if (cache.size > 600) cache.delete(cache.keys().next().value!);
+@@ -45,6 +47,7 @@
+ }
+ 
+ function plate(x: CanvasRenderingContext2D, color: RGB, shape: "round" | "circle" | "shield" | "hex", finish?: Finish): void {
++  if (bareGlyph.has(x)) return;
+   // soft contact shadow
+   x.fillStyle = "rgba(0,0,0,0.35)";
+   x.beginPath();
+--- a/src/client/battle-dock.ts
++++ b/src/client/battle-dock.ts
+@@ -3,6 +3,7 @@
+ import { t } from "./i18n";
+ import { h, icon } from "./ui";
+ import { ATTACK_RATIO_PRESETS } from "./attack-ratio";
++import { dockBuildingGlyph } from "./gfx/owner-building-icons";
+ 
+ import { TACTICAL, TACTICAL_KEYS } from "../core/arsenal";
+ 
+@@ -78,11 +79,16 @@
+   return { el, slots, dot, name, share, troops, troopsCap, troopsRate, troopsBar, ratioPct, sends, chips, gold, goldRate, compactSend, sendCount, goldBonus };
+ }
+ 
+-export function battleSlot(key: string, ic: string, title: string, onClick?: () => void, nuke = false) {
++export function battleSlot(key: string, ic: string, title: string, onClick?: () => void, nuke = false, matchBuild?: BuildKind) {
+   const cost = h("span", { class: "cost" });
+   const count = h("i", { class: "cnt" });
+   const hotkey = h("i", { class: "key" }, key);
+-  const btn = h("button", { type: "button", class: "slot" + (nuke ? " nuke" : ""),
+-    title, "aria-label": title, onclick: onClick, disabled: !onClick }, hotkey, count, icon(ic), cost);
++  const structure = R.STRUCT_NAMES.findIndex(name => name === matchBuild);
++  const symbol = structure >= 0 ? dockBuildingGlyph(structure, icon(ic)) : icon(ic);
++  const contents = structure >= 0
++    ? [h("span", { class: "build-slot-face" }, hotkey, count, symbol, cost)]
++    : [hotkey, count, symbol, cost];
++  const btn = h("button", { type: "button", class: "slot" + (nuke ? " nuke" : "") + (structure >= 0 ? " shared-building-slot" : ""),
++    title, "aria-label": title, onclick: onClick, disabled: !onClick }, ...contents);
+   return { btn, cost, count, hotkey };
+ }
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -483,7 +483,7 @@
+       let entry: ReturnType<typeof battleSlot> | undefined;
+       if (b && (b.kind !== "volcano" || sim.cfg.chaos) && sim.hasArsenal(this.s.me, R.buildUnlock(b.kind))) {
+         entry = battleSlot(arsenalKeyLabel(b.kind), b.icon, t("s_" + b.kind) + " — " + t("d_" + b.kind),
+-          () => this.setMode(this.mode.k === "build" && this.mode.kind === b.kind ? { k: "none" } : { k: "build", kind: b.kind }));
++          () => this.setMode(this.mode.k === "build" && this.mode.kind === b.kind ? { k: "none" } : { k: "build", kind: b.kind }), false, b.kind);
+       } else if (n && sim.hasArsenal(this.s.me, R.strikeUnlock(n.kind))) {
+         entry = battleSlot(arsenalKeyLabel(id), n.icon, t(n.name) + " — " + t(n.desc),
+           () => this.setMode(this.mode.k === "nuke" && this.mode.kind === n.kind ? { k: "none" } : { k: "nuke", kind: n.kind }), true);
+--- a/src/client/match-hud-zones.css
++++ b/src/client/match-hud-zones.css
+@@ -201,7 +201,7 @@
+ @media (hover: hover) and (pointer: fine) {
+   :root .game[data-hud-zones="a"] :is(
+     .match-header .tools > button, .match-header .rank,
+-    .dock .chip, .dock .slot:not([data-quick-item="warship"], [data-quick-item="carrier"]),
++    .dock .chip, .dock .slot:not([data-quick-item="warship"], [data-quick-item="carrier"], .shared-building-slot),
+     .dock .deck-more, .dock .population-rate, .active-alliances summary,
+     .alliance-actions > button, .feed .msg-actions > button, .match-target-banner .target-cancel
+   ):not(:disabled, [aria-disabled="true"], :focus-visible):hover {
+@@ -213,19 +213,19 @@
+ 
+ /* Building card hover feedback: icon motion, stable hit target. */
+ @media (hover: hover) and (pointer: fine) {
+-  :root .game :is(button[data-build-feedback], .scard button) {
++  :root .game :is(button[data-build-feedback]:not(.shared-building-slot), .scard button) {
+     transition: background-color 140ms ease-out, border-color 140ms ease-out, box-shadow 140ms ease-out;
+   }
+-  :root .game :is(button[data-build-feedback], .scard button) > :is(.icon, .ico) {
++  :root .game :is(button[data-build-feedback]:not(.shared-building-slot), .scard button) > :is(.icon, .ico) {
+     transition: translate 140ms ease-out, scale 140ms ease-out, filter 140ms ease-out;
+   }
+-  :root .game :is(button[data-build-feedback], .scard button):not(:disabled, [aria-disabled="true"]):hover {
++  :root .game :is(button[data-build-feedback]:not(.shared-building-slot), .scard button):not(:disabled, [aria-disabled="true"]):hover {
+     outline: 1px solid color-mix(in srgb, var(--match-glass-ink, var(--text)) 74%, transparent);
+     outline-offset: -2px;
+     background: color-mix(in srgb, var(--match-glass-ink, var(--text)) 19%, var(--glass-sel));
+     box-shadow: inset 0 1px 0 color-mix(in srgb, var(--match-glass-ink, var(--text)) 38%, transparent);
+   }
+-  :root .game :is(button[data-build-feedback], .scard button):not(:disabled, [aria-disabled="true"]):hover > :is(.icon, .ico) {
++  :root .game :is(button[data-build-feedback]:not(.shared-building-slot), .scard button):not(:disabled, [aria-disabled="true"]):hover > :is(.icon, .ico) {
+     translate: 0 -3px;
+     scale: 1.12;
+     filter: brightness(1.14);
+@@ -236,11 +236,11 @@
+   outline-offset: -2px;
+ }
+ @media (prefers-reduced-motion: reduce) {
+-  :root .game :is(button[data-build-feedback], .scard button),
+-  :root .game :is(button[data-build-feedback], .scard button) > :is(.icon, .ico) {
++  :root .game :is(button[data-build-feedback]:not(.shared-building-slot), .scard button),
++  :root .game :is(button[data-build-feedback]:not(.shared-building-slot), .scard button) > :is(.icon, .ico) {
+     transition-duration: 0ms !important;
+   }
+-  :root .game :is(button[data-build-feedback], .scard button):hover > :is(.icon, .ico) {
++  :root .game :is(button[data-build-feedback]:not(.shared-building-slot), .scard button):hover > :is(.icon, .ico) {
+     translate: none !important;
+     scale: none !important;
+   }
+@@ -286,3 +286,53 @@
+   :root .game[data-hud-zones="a"] .dock .dk-send-label { font-size: 10px; }
+   :root .game[data-hud-zones="a"] .dock .dk-send-count { font-size: 15px; }
+ }
++
++/* Whole card face moves independently; the slot remains the original hit target. */
++:root .game .dock .quick-dock-slots > .slot.shared-building-slot {
++  --build-slot-bg: #ffffff0f;
++  --build-slot-line: #ffffff12;
++  --build-slot-lift: -3px;
++  --build-slot-duration: 175ms;
++  --build-slot-ease: cubic-bezier(.2, .72, .24, 1);
++  --build-slot-rim: 49%;
++  --build-slot-tint: 13%;
++  background: transparent; border-color: transparent; box-shadow: none;
++}
++:root .game .dock .quick-dock-slots > .shared-building-slot[data-base-item] { --build-slot-bg: #ffffff18; }
++:root .game .dock .quick-dock-slots > .shared-building-slot.on {
++  --build-slot-bg: var(--match-glass-selection);
++  --build-slot-line: var(--match-glass-ink);
++}
++:root .game .dock .shared-building-slot > .build-slot-face {
++  position: absolute; inset: -1px; border: 1px solid var(--build-slot-line); border-radius: inherit;
++  box-sizing: border-box; pointer-events: none; display: flex; flex-direction: column;
++  align-items: center; justify-content: flex-end; gap: inherit; padding: inherit;
++  background: var(--build-slot-bg); overflow: hidden;
++  transition: transform var(--build-slot-duration) var(--build-slot-ease),
++    background-color 140ms ease-out, border-color 140ms ease-out, box-shadow 140ms ease-out;
++}
++:root .game .dock .dock-building-glyph { display: grid; place-items: center; flex: none; }
++:root .game .dock .dock-building-glyph[data-mask-ready] {
++  background-color: currentColor;
++  -webkit-mask: var(--dock-building-mask) center / 90% 90% no-repeat;
++  mask: var(--dock-building-mask) center / 90% 90% no-repeat;
++}
++@media (hover: hover) and (pointer: fine) {
++  :root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"], :active):hover > .build-slot-face {
++    background: color-mix(in srgb, var(--match-glass-ink) var(--build-slot-tint), var(--build-slot-bg));
++    border-color: color-mix(in srgb, var(--match-glass-ink) var(--build-slot-rim), transparent);
++    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--match-glass-ink) 32%, transparent);
++  }
++}
++@media (hover: hover) and (pointer: fine) and (min-width: 601px) and (min-height: 531px) {
++  :root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"], :active):hover > .build-slot-face {
++    transform: translateY(var(--build-slot-lift));
++  }
++}
++:root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"]):active > .build-slot-face {
++  transform: translateY(1px) scale(.98);
++  background: color-mix(in srgb, var(--match-glass-ink) 19%, var(--build-slot-bg));
++}
++@media (prefers-reduced-motion: reduce) {
++  :root .game .dock .shared-building-slot > .build-slot-face { transition: none; transform: none !important; }
++}

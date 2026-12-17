@@ -47,3 +47,4 @@ GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-s
 cat "$root"/online/pages-audio-polish-part-* > "$work/pages-audio-polish.tar.gz"
 (cd "$work"; sed "s@online/@@" "$root/online/pages-audio-polish.sha256" | sha256sum --check)
 tar -xzf "$work/pages-audio-polish.tar.gz" -C "$target"
+GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-building-dock.diff"
