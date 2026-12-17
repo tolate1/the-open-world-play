@@ -1,0 +1,701 @@
+--- a/CREDITS.md
++++ b/CREDITS.md
+@@ -53,3 +53,13 @@
+ - `menu-calm-track.mp3`: [Calm Track](https://opengameart.org/content/calm-track), pmiller, CC0 1.0; loop converted to MP3 and gain reduced.
+ - `match-start-soft.wav`: `confirmation_002.ogg` from [Interface Sounds](https://opengameart.org/content/interface-sounds), Kenney, CC0 1.0; gain and end fade adjusted.
+ - `attack-share.wav`: `click2.wav` from [51 UI sound effects](https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks), Kenney Vleugels, CC0; gain and end fade adjusted.
++
++### Match and menu audio update
++- Menu, battle music: Holst, [Song Without Words](https://commons.wikimedia.org/wiki/File:Gustav_Holst_-_Second_Suite_in_F_-_II._Song_Without_Words_%22I'll_Love_My_Love%22.ogg), [Song of the Blacksmith](https://commons.wikimedia.org/wiki/File:Gustav_Holst_-_Second_Suite_in_F_-_III._Song_of_the_Blacksmith.ogg) (U.S. Air Force Heritage of America Band) and [Intermezzo](https://commons.wikimedia.org/wiki/File:Holst_First_Suite_Intermezzo.ogg) (U.S. Marine Band). Public-domain pieces and U.S. federal recordings; battle tracks edited to loop.
++- Defeat: Wagner, [Siegfried’s Funeral March](https://commons.wikimedia.org/wiki/File:Siegfrieds_funeral_march_and_finale.ogg), U.S. Marine Band, public domain; edited excerpt.
++- Tap and case-drop: Kenney, [Interface Sounds](https://kenney.nl/assets/interface-sounds) and [Short Music Jingles](https://opengameart.org/content/85-short-music-jingles), CC0.
++- Capital: qubodup, [Mouth water droplet](https://freesound.org/people/qubodup/sounds/188797/), CC0. Attack share: Julius, [Click](https://opengameart.org/content/click), CC0.
++- Start: trezegames, [Pop Effect Sounds](https://opengameart.org/content/pop-effect-sounds), CC0.
++- Lid: spookymodem, [Chest Opening](https://freesound.org/people/spookymodem/sounds/202092/), CC0; edited excerpt.
++- Naval cannon and sinking: qubodup, [Cannon Shot](https://freesound.org/people/qubodup/sounds/187767/) and [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/), CC0; edited excerpts.
++- Country-wide impact cue: NenadSimic, [Muffled Distant Explosion](https://opengameart.org/content/muffled-distant-explosion), CC0.
+--- a/src/client/sound.ts
++++ b/src/client/sound.ts
+@@ -3,7 +3,7 @@
+ // WebAudio: every sound is decoded once; repeated sounds get a small random pitch so they never
+ // sound like a machine gun of the same sample.
+ 
+-import { ambientScore } from "./music";
++
+ 
+ export type Sfx =
+   | "tap"
+@@ -17,7 +17,11 @@
+   | "artillery-dry"
+   | "hatch"
+   | "retreat"
+-  | "spawn"
++  | "capital"
++  | "attack-share"
++  | "crate-drop"
++  | "naval-sink"
++  | "mirv-drum"
+   | "start"
+   | "capture-seal"
+   | "capture-04b"
+@@ -52,13 +56,17 @@
+   "artillery-dry": [0.20, 0, 180, 1],
+   hatch: [0.32, 0, 500, 1],
+   retreat: [0.372, 0.05, 150, 2],
+-  spawn: [0.380, 0.03, 120, 1],
+-  start: [0.360, 0, 1000, 1],
++  capital: [0.36, 0, 120, 1],
++  "attack-share": [0.27, 0, 30, 2],
++  "crate-drop": [0.266, 0, 150, 1],
++  "naval-sink": [0.28, 0, 180, 2],
++  "mirv-drum": [0.44, 0, 0, 32],
++  start: [0.58, 0, 1000, 1],
+   "capture-seal": [0.340, 0, 1200, 1],
+-  "capture-04b": [0.30, 0, 165, 1],
++  "capture-04b": [0.30, 0, 72, 2],
+   boat: [0.432, 0.08, 150, 2],
+   sink: [0.363, 0.08, 150, 2],
+-  cannon: [0.230, 0.06, 180, 1],
++  cannon: [0.230, 0, 180, 1],
+   coins: [0.363, 0.06, 200, 2],
+   launch: [0.372, 0, 200, 2],
+   boom: [0.339, 0.06, 150, 3],
+@@ -69,7 +77,7 @@
+   ally: [0.531, 0, 400, 1],
+   betray: [0.372, 0, 800, 1],
+   victory: [0.376, 0, 2000, 1],
+-  defeat: [0.372, 0, 2000, 1],
++  defeat: [0.48, 0, 2000, 1],
+   build: [0.367, 0.06, 80, 2],
+   "build-pop": [0.44, 0, 100, 2],
+   grab: [0.300, 0, 90, 4],
+@@ -79,7 +87,24 @@
+ let master: GainNode | null = null;
+ let output: GainNode | null = null;
+ let musicGain: GainNode | null = null;
+-let musicSource: AudioBufferSourceNode | null = null;
++type MusicScene = "menu" | "match";
++const MUSIC = ["menu.ogg", "battle-a.ogg", "battle-b.ogg"] as const;
++let scene: MusicScene = "menu";
++let scoreIndex = 0, nextBattle = 1, scoreRequest = 0;
++let originalMusicDuck = 1, duckTimer = 0;
++let currentScore: { index: number; source: AudioBufferSourceNode; fade: GainNode } | undefined;
++const scoreBuffers = new Map<number, Promise<AudioBuffer>>();
++const RELEASE_AUDIO = "sfx/release-audio/";
++const releasedCues: Partial<Record<Sfx,string>> = {
++  tap:"ui-tap.ogg", capital:"capital.wav", "attack-share":"attack-share.wav",
++  start:"match-start.ogg", grab:"case-lid.ogg", "crate-drop":"case-drop.ogg",
++  defeat:"defeat.ogg", cannon:"cannon.ogg", "naval-sink":"sinking.ogg", "mirv-drum":"deep-fx.ogg",
++};
++async function decodeAudio(context: AudioContext, path: string): Promise<AudioBuffer> {
++  const response = await fetch(import.meta.env.BASE_URL + path);
++  if (!response.ok) throw new Error("Audio asset unavailable");
++  return context.decodeAudioData(await response.arrayBuffer());
++}
+ const buffers = new Map<Sfx, AudioBuffer>();
+ const loading = new Set<Sfx>();
+ const lastAt = new Map<Sfx, number>();
+@@ -89,8 +114,8 @@
+ 
+ const effectGroup: Partial<Record<Sfx, EffectChannel>> = {
+   cannon: "shots", "artillery-dry": "shots", hatch: "shots", intercept: "shots", launch: "shots",
+-  boom: "explosions", warhead: "explosions", sink: "explosions",
+-  grab: "capture", "capture-seal": "capture", "capture-04b": "capture",
++  boom: "explosions", warhead: "explosions", sink: "explosions", "naval-sink": "explosions", "mirv-drum": "explosions",
++  grab: "interface", "capture-seal": "capture", "capture-04b": "capture",
+ };
+ const volumes: Record<SoundChannel, { value: number; previous: number; key: string }> = {
+   effects: { value: 100, previous: 100, key: "tow.volume" },
+@@ -122,7 +147,7 @@
+   mix.value = Math.max(0, Math.min(100, Math.round(value)));
+   if (mix.value > 0) mix.previous = mix.value;
+   if (channel === "effects" && output && ctx) output.gain.setTargetAtTime(mix.value / 100, ctx.currentTime, .025);
+-  if (channel === "music") syncMusic();
++  if (channel === "music") { if (mix.value && !ctx) ac(); syncMusic(); }
+   try {
+     localStorage.setItem(mix.key, String(mix.value));
+     localStorage.setItem(channel === "effects" ? "tow.previous-volume" : mix.key + ".previous", String(mix.previous));
+@@ -134,18 +159,48 @@
+   setSoundVolume(value ? 0 : previous, channel);
+ }
+ 
++export function setMusicScene(next: MusicScene): void {
++  if (scene === next) return;
++  scene = next;
++  clearTimeout(duckTimer);
++  originalMusicDuck = 1;
++  if (next === "match") {
++    scoreIndex = nextBattle;
++    nextBattle = nextBattle === 1 ? 2 : 1;
++  } else scoreIndex = 0;
++  syncMusic();
++}
++
+ function syncMusic(): void {
++  const context = ctx;
++  if (!context || !musicGain) return;
+   const volume = volumes.music.value;
+-  const context = volume > 0 ? ac() : ctx;
+-  if (!context || !musicGain) return;
+-  musicGain.gain.setTargetAtTime(volume * .0036, context.currentTime, .13);
+-  if (!volume || musicSource) return;
+-  const source = context.createBufferSource();
+-  source.buffer = ambientScore(context);
+-  source.loop = true;
+-  source.connect(musicGain);
+-  source.start();
+-  musicSource = source;
++  musicGain.gain.setTargetAtTime(volume * (scene === "menu" ? .008 : .00735) * originalMusicDuck, context.currentTime, .14);
++  const desired = scoreIndex;
++  if (currentScore?.index === desired) return;
++  const request = ++scoreRequest;
++  if (currentScore) {
++    const { source, fade } = currentScore;
++    currentScore = undefined;
++    fade.gain.cancelScheduledValues(context.currentTime);
++    fade.gain.setTargetAtTime(0, context.currentTime, .12);
++    source.stop(context.currentTime + .5);
++    source.onended = () => { source.disconnect(); fade.disconnect(); };
++  }
++  if (!volume) return;
++  const pending = scoreBuffers.get(desired) ?? decodeAudio(context, RELEASE_AUDIO + MUSIC[desired]);
++  scoreBuffers.set(desired, pending);
++  void pending.then(buffer => {
++    if (request !== scoreRequest || !musicGain || !volumes.music.value) return;
++    const source = context.createBufferSource(), fade = context.createGain();
++    source.buffer = buffer;
++    source.loop = true;
++    fade.gain.setValueAtTime(0, context.currentTime);
++    fade.gain.linearRampToValueAtTime(1, context.currentTime + (desired === 0 ? 2.1 : 1.6));
++    source.connect(fade).connect(musicGain);
++    source.start();
++    currentScore = { index: desired, source, fade };
++  }).catch(() => { if (scoreBuffers.get(desired) === pending) scoreBuffers.delete(desired); });
+ }
+ 
+ function ac(): AudioContext | null {
+@@ -181,9 +236,9 @@
+   loading.add(name);
+   try {
+     const lossless: Sfx[] = ["capture-04b", "capture-seal", "hover-pop", "artillery-dry", "victory", "siren"];
+-    const file = `${name}.${lossless.includes(name) ? "wav" : "mp3"}`;
+-    const data = await fetch(`${import.meta.env.BASE_URL}sfx/${file}`).then((r) => r.arrayBuffer());
+-    buffers.set(name, await a.decodeAudioData(data));
++    const file = releasedCues[name];
++    const path = file ? RELEASE_AUDIO + file : `sfx/${name}.${lossless.includes(name) ? "wav" : "mp3"}`;
++    buffers.set(name, await decodeAudio(a, path));
+   } catch {
+     /* missing file: stay silent */
+   } finally {
+@@ -225,6 +280,12 @@
+   if (!buf) {
+     void load(name);
+     return;
++  }
++  if (name === "defeat" && scene === "match") {
++    clearTimeout(duckTimer);
++    originalMusicDuck = .25;
++    syncMusic();
++    duckTimer = window.setTimeout(() => { originalMusicDuck = 1; syncMusic(); }, buf.duration * 1000);
+   }
+   lastAt.set(name, now);
+   const src = a.createBufferSource();
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -149,6 +149,7 @@
+     remaining: HTMLElement;
+     spawn: HTMLElement;
+     spawnTitle: HTMLElement;
++    spawnSubtitle: HTMLElement;
+     spawnCount: HTMLElement;
+     spawnRing: HTMLElement;
+     nuke: HTMLElement;
+@@ -309,7 +310,9 @@
+     }
+     const sim = this.s.sim;
+     const prevPhase = sim.phase;
++    const hadCapital = sim.owners[this.s.me]?.spawned;
+     this.s.pump(now);
++    if (prevPhase === "spawn" && !hadCapital && sim.owners[this.s.me]?.spawned) sfx("capital");
+     tectonicRumble(!!sim.pangaeaMotion?.terrain && sim.pangaeaRemainingMs > 0 && !this.s.paused && sim.phase === "playing");
+     if (sim.phase === "playing") this.testMenu?.advance(now);
+     if (this.campaignIntro) {
+@@ -340,12 +343,8 @@
+       this.lastDraw = now;
+       this.r.frame(true, false, this.s.paused);
+     }
+-    if (sim.phase === "spawn" && sim.spawnEnds >= 0) {
+-      const left = Math.ceil((sim.spawnEnds - sim.tick) / 10);
+-      if (left !== this.lastCount && left <= 3 && left > 0) sfx("select", 1);
+-      this.lastCount = left;
+-    }
+     if (prevPhase === "spawn" && sim.phase === "playing") {
++      this.updateHud();
+       this.warBegins();
+       sfx("start");
+       haptic("medium");
+@@ -404,6 +403,9 @@
+       case "volcano":
+         sfx("boom", near * .7, 0, "chaos");
+         break;
++      case "split":
++        sfx("mirv-drum", Math.max(.35, near));
++        break;
+       case "meteor_impact":
+         sfx("boom", Math.max(.65, near));
+         break;
+@@ -432,7 +434,7 @@
+         } else if (!f.capture) sfx("cannon", near * 0.9);
+         break;
+       case "sink":
+-        sfx("sink", near);
++        sfx("naval-sink", near);
+         break;
+       case "build":
+       case "prism_build":
+@@ -442,7 +444,6 @@
+   }
+ 
+   private readonly launchSounds = new Set<number>();
+-  private lastCount = -1;
+   private lastDraw = 0;
+   private readonly captureCadence = new CaptureCadence();
+ 
+@@ -524,9 +525,9 @@
+           () => this.setMode(this.mode.k === "build" && this.mode.kind === b.kind ? { k: "none" } : { k: "build", kind: b.kind }), false, b.kind);
+       } else if (n && sim.hasArsenal(this.s.me, R.strikeUnlock(n.kind))) {
+         entry = battleSlot(arsenalKeyLabel(id), n.icon, t(n.name) + " — " + t(n.desc),
+-          () => this.setMode(this.mode.k === "nuke" && this.mode.kind === n.kind ? { k: "none" } : { k: "nuke", kind: n.kind }), true);
++          () => this.setMode(this.mode.k === "nuke" && this.mode.kind === n.kind ? { k: "none" } : { k: "nuke", kind: n.kind }), true, undefined, true);
+       } else if (id === "reinforce") {
+-        entry = battleSlot(arsenalKeyLabel(id), "chevrons", t("reinforce") + " — " + t("reinforce_d"), () => this.callReinforce());
++        entry = battleSlot(arsenalKeyLabel(id), "chevrons", t("reinforce") + " — " + t("reinforce_d"), () => this.callReinforce(), false, undefined, true);
+       }
+       if (!entry) continue;
+       entry.btn.dataset.quickItem = id;
+@@ -625,11 +626,11 @@
+     const status = h("div", { class: "netstatus", style: "display:none" });
+     const raid = h("div", { class: "raid", style: "display:none" });
+     const spawn = h("div", { class: "spawnbar glass", hidden: true });
+-    const spawnTitle = h("b");
++    const spawnTitle = h("b", { role: "status" });
++    const spawnSubtitle = h("span", { class: "spawn-subtitle" });
+     const spawnCount = h("em");
+-    const spawnRing = h("i", { class: "ring", hidden: true });
+-    spawnTitle.setAttribute("role", "status");
+-    spawn.append(spawnTitle, spawnCount, spawnRing);
++    const spawnRing = h("i", { class: "ring", role: "timer", hidden: true });
++    spawn.append(h("div", { class: "spawn-message" }, spawnTitle, spawnSubtitle), spawnCount, spawnRing);
+     const nuke = h("button", { class: "nukebar", type: "button", hidden: true, "aria-description": t("act_center"),
+       onclick: () => { if (this.r.incomingStrikes.length) this.r.centerOn(this.r.incomingStrikes[0].tile); } },
+       h("b", null, t("nuke_in")), h("span"));
+@@ -755,7 +756,7 @@
+     this.hud = {
+       troops, troopsCap, troopsRate, troopsBar, gold, goldRate, name, share, ratioPct, sends, compactSend, sendCount, goldBonus, chips, builds,
+       attacks, atkPanel, atkCount, banner, lb, status, raid, timerLabel, timer, ctrlMe, ctrlLeader, ctrlLeaderName, ctrlLeaderValue,
+-      ctrlFillMe, ctrlFillLeader, rank, rankPlace, remaining, spawn, spawnTitle, spawnCount, spawnRing,
++      ctrlFillMe, ctrlFillLeader, rank, rankPlace, remaining, spawn, spawnTitle, spawnSubtitle, spawnCount, spawnRing,
+       nuke, targetTitle, targetHint, shipHealth,
+     };
+     void sim;
+@@ -1338,14 +1339,23 @@
+     if (sim.phase === "spawn") {
+       const humans = sim.owners.filter((o) => o.kind === R.KIND_HUMAN);
+       const placed = humans.filter((o) => o.spawned).length;
+-      const left = sim.spawnEnds >= 0 ? Math.max(0, Math.ceil((sim.spawnEnds - sim.tick) / 10)) : -1;
++      const ticksLeft = Math.max(0, sim.spawnEnds - sim.tick);
++      const left = Math.ceil(ticksLeft / R.TICK_RATE);
+       set(H.spawnTitle, this.spawnHint || t(me.spawned ? "spawn_compact_ready" : "spawn_compact_pick"));
++      set(H.spawnSubtitle, t(me.spawned ? "spawn_after_placement" : "spawn_before_placement"));
+       H.spawn.classList.toggle("invalid-spawn", !!this.spawnHint);
+       H.spawnCount.hidden = humans.length <= 1;
+       set(H.spawnCount, placed + "/" + humans.length);
+       H.spawnCount.setAttribute("aria-label", t("placed", { n: placed, m: humans.length }));
+-      H.spawnRing.hidden = left < 0;
+-      set(H.spawnRing, left < 0 ? "" : String(left));
++      H.spawnRing.hidden = sim.spawnEnds < 0;
++      if (!H.spawnRing.hidden) {
++        if (H.spawnRing.textContent !== String(left)) {
++          set(H.spawnRing, String(left));
++          H.spawnRing.setAttribute("aria-label", t("spawn_countdown", { s: left }));
++        }
++        const duration = sim.cfg.mode === "solo" ? R.SOLO_COUNTDOWN_TICKS : sim.cfg.spawnTicks ?? R.SPAWN_TICKS_MP;
++        H.spawnRing.style.setProperty("--spawn-progress", Math.min(1, ticksLeft / Math.max(1, duration)) * 100 + "%");
++      }
+     }
+     // Make the remaining action and a touch-sized cancel control explicit.
+     let targetTitle = "", targetHint = "", targetHelp = "";
+@@ -1474,13 +1484,12 @@
+     }
+   }
+ 
+-  /** Big centre banner when the war starts. */
++  /** Use the live phase transition, not a second client-side countdown. */
+   private warBegins(): void {
+-    const nations = this.s.sim.owners.filter((o) => o.kind === R.KIND_NATION && o.alive).length;
+-    const el = h("div", { class: "warbegins" }, h("b", null, t("war_begins")), h("span", null, t("war_sub", { n: nations })));
++    const el = h("div", { class: "warbegins match-start-banner", role: "status" }, h("b", null, t("war_begins")));
+     this.el.append(el);
+-    setTimeout(() => el.classList.add("out"), 2600);
+-    setTimeout(() => el.remove(), 3300);
++    window.setTimeout(() => el.classList.add("out"), 1800);
++    window.setTimeout(() => el.remove(), 2350);
+   }
+ 
+   private toggleLb(focus = false): void {
+@@ -1602,6 +1611,7 @@
+         continue;
+       }
+       if (m.key === "trade_ship_taken" || m.key === "trade_ship_won") continue;
++      if (live && m.to === this.s.me && m.key === "boat_sent") sfx("boat");
+       const fresh = this.battleFeed.push(m, now, (accept) => {
+         if (m.from) this.s.send({ t: accept ? "ally" : "reject", to: m.from });
+       });
+@@ -1626,8 +1636,6 @@
+       const keySfx: Record<string, Parameters<typeof sfx>[0]> = {
+         donated: "coins",
+         nuke_intercepted: "confirm",
+-        boat_sunk: "sink",
+-        warship_sunk: "sink",
+       };
+       if (keySfx[m.key]) sfx(keySfx[m.key], m.key === "you_conquered_tribe" ? 0.55 : 1);
+       if (m.key === "you_conquered") haptic("success");
+@@ -1743,7 +1751,6 @@
+       this.spawnHint = "";
+       this.s.send({ t: "spawn", tile });
+       haptic("medium");
+-      sfx("spawn");
+       return;
+     }
+     if (tile < 0 || sim.phase !== "playing") return;
+@@ -2627,6 +2634,7 @@
+     this.hud.chips.forEach(c => this.setSlotSelected(c, c.textContent === pctv + "%"));
+     if (pctv !== previous) {
+       haptic("select");
++      sfx("attack-share");
+     }
+   }
+ 
+--- a/src/client/main.ts
++++ b/src/client/main.ts
+@@ -3,6 +3,7 @@
+ import { menuBattle } from "./menu-battle";
+ import type { FriendStatus, SocialState, S2C } from "../core/protocol";
+ import type { MatchConfig } from "../core/types";
++import { setMusicScene } from "./sound";
+ import { GameScreen } from "./game";
+ import { t } from "./i18n";
+ import { loadMap, mapEntry, mapList } from "./maps";
+@@ -179,6 +180,7 @@
+   current?.remove();
+   current = el;
+   root.prepend(el);
++  setMusicScene(el.classList.contains("game") ? "match" : "menu");
+   updateSocialUI();
+ }
+ 
+--- a/src/client/cosmetics-shop.ts
++++ b/src/client/cosmetics-shop.ts
+@@ -565,7 +565,7 @@
+               if (!strip || !opening) return;
+               strip.dataset.rarity = opening.items[winningIndex].rarity;
+               strip.classList.add("settled");
+-              sfx("confirm", .7);
++              sfx("crate-drop");
+               clearTimeout(openTimer);
+               openTimer = window.setTimeout(opening.reveal, 720);
+             },
+--- a/src/client/capture-cadence.ts
++++ b/src/client/capture-cadence.ts
+@@ -1,4 +1,4 @@
+-/** The approved 04B lab profile. The rate is observed cells/sec, not the attack slider.
++/** Capture sound rate follows observed cells/sec, not the attack slider.
+  * One short transient; do not queue delayed pops across pause, reconnect or zero-gain ticks. */
+ export class CaptureCadence {
+   private total: number | undefined;
+@@ -7,14 +7,14 @@
+   private last = -Infinity;
+   private pending = false;
+   rate = 0;
+-  gap = 575;
+-  playbackRate = 1.28;
++  gap = 258;
++  playbackRate = 1.09;
+ 
+   update(now: number, tick: number, total: number, running: boolean): boolean {
+     if (this.total === undefined || this.tick === undefined || tick < this.tick ||
+         total < this.total || now - this.at > 1000 || !running) {
+       this.total = total; this.tick = tick; this.at = now;
+-      this.rate = 0; this.gap = 575; this.pending = false; this.last = -Infinity;
++      this.rate = 0; this.gap = 258; this.pending = false; this.last = -Infinity;
+       return false;
+     }
+     if (tick === this.tick) return false;
+@@ -25,7 +25,8 @@
+     const cellsPerSec = gain * 1000 / dt;
+     this.rate = this.rate ? this.rate + (cellsPerSec - this.rate) * .36 : cellsPerSec;
+     const speed = Math.max(0, Math.min(1, Math.log2(Math.max(28, this.rate) / 28) / Math.log2(24)));
+-    this.gap = Math.round(575 - 390 * speed);
++    this.gap = Math.round(258 - 178 * speed);
++    this.playbackRate = 1.09 + .34 * speed;
+     this.pending = true;
+     return this.poll(now);
+   }
+--- a/src/client/i18n.ts
++++ b/src/client/i18n.ts
+@@ -1348,8 +1348,10 @@
+   m_ally_rejected: "{name} rejected the alliance",
+   m_alliance_expired: "Alliance with {name} expired",
+   m_alliance_renewed: "Alliance with {name} extended",
+-  spawn_compact_pick: "Place your capital",
+-  spawn_compact_ready: "Capital placed · tap to relocate",
++  spawn_compact_pick: "Choose your starting point",
++  spawn_compact_ready: "Capital placed",
++  spawn_before_placement: "Select free land on the map.",
++  spawn_after_placement: "You can move it before time runs out.",
+   spawn_compact_invalid: "Choose free land",
+   match_alliances: "Alliances",
+   match_ally_extend: "Extend",
+@@ -2728,8 +2730,10 @@
+   m_ally_rejected: "{name} отклонил союз",
+   m_alliance_expired: "Союз с {name} истёк",
+   m_alliance_renewed: "Союз с {name} продлён",
+-  spawn_compact_pick: "Поставьте столицу",
+-  spawn_compact_ready: "Столица выбрана · можно перенести",
++  spawn_compact_pick: "Выберите стартовую точку",
++  spawn_compact_ready: "Столица поставлена",
++  spawn_before_placement: "Нажмите на свободную сушу.",
++  spawn_after_placement: "Можно перенести до конца отсчёта.",
+   spawn_compact_invalid: "Выберите свободную сушу",
+   match_alliances: "Альянсы",
+   match_ally_extend: "Продлить",
+--- a/src/client/battle-dock.ts
++++ b/src/client/battle-dock.ts
+@@ -80,12 +80,12 @@
+   return { el, slots, dot, name, share, troops, troopsCap, troopsRate, troopsBar, ratioPct, sends, chips, gold, goldRate, compactSend, sendCount, goldBonus };
+ }
+ 
+-export function battleSlot(key: string, ic: string, title: string, onClick?: () => void, nuke = false, matchBuild?: BuildKind) {
++export function battleSlot(key: string, ic: string, title: string, onClick?: () => void, nuke = false, matchBuild?: BuildKind, animateMatchSlot = false) {
+   const cost = h("span", { class: "cost" });
+   const count = h("i", { class: "cnt" });
+   const hotkey = h("i", { class: "key" }, key);
+   const structure = R.STRUCT_NAMES.findIndex(name => name === matchBuild);
+-  const sharedFace = structure >= 0 || matchBuild === "warship";
++  const sharedFace = matchBuild !== undefined || animateMatchSlot;
+   const symbol = structure >= 0 ? dockBuildingGlyph(structure, icon(ic)) : matchBuild === "warship" ? frigateDockGlyph() : icon(ic);
+   const contents = sharedFace
+     ? [h("span", { class: "build-slot-face" }, hotkey, count, symbol, cost)]
+--- a/src/client/match-hud-zones.css
++++ b/src/client/match-hud-zones.css
+@@ -403,3 +403,78 @@
+   :root .game .radial.radial-iris { animation: none; }
+   :root .game .radial.radial-iris::after { display: none; }
+ }
++
++/* A short spawn summary in the existing timer slot, not an extra overlay over the map. */
++:root .game .match-header > .spawnbar {
++  --spawn-accent: #ffdb83;
++  pointer-events: none;
++  gap: 9px;
++  min-height: 44px;
++  padding: 5px 7px 5px 11px;
++  border-radius: 13px;
++}
++:root[data-theme="light"] .game .match-header > .spawnbar { --spawn-accent: var(--warning); }
++:root .game .match-header > .spawnbar .spawn-message { min-width: 0; }
++:root .game .match-header > .spawnbar .spawn-message b { font-size: 13px; line-height: 1.2; }
++:root .game .match-header > .spawnbar .spawn-subtitle {
++  color: var(--match-glass-secondary, var(--text-secondary));
++  font-size: 12px; line-height: 1.2; margin-top: 2px;
++}
++:root .game .match-header > .spawnbar .ring {
++  width: 30px; height: 30px; border: 0; color: var(--spawn-accent);
++  background:
++    radial-gradient(circle closest-side, var(--card) calc(100% - 2px), transparent calc(100% - 1.5px)),
++    conic-gradient(var(--spawn-accent) var(--spawn-progress, 100%), var(--match-glass-line) 0);
++  font-size: 15px; font-variant-numeric: tabular-nums;
++}
++/* Brief and map-transparent, with no separate button or full-width tinted sheet. */
++:root .game > .match-start-banner {
++  inset-inline: 0; width: min(360px, calc(100% - 24px)); margin-inline: auto;
++  top: 34%; padding: 8px 0; pointer-events: none;
++  background: linear-gradient(90deg, transparent, rgb(17 17 20 / .6) 24% 76%, transparent);
++  border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
++  animation: match-start-in 320ms ease-out; transition: opacity 500ms;
++}
++:root .game > .match-start-banner b {
++  color: #ffdf96; text-shadow: 0 1px 6px #131316;
++  font-size: clamp(16px, 3vw, 26px); line-height: 1.25; letter-spacing: .09em;
++}
++:root[data-theme="light"] .game > .match-start-banner {
++  background: linear-gradient(90deg, transparent, rgb(255 255 255 / .86) 24% 76%, transparent);
++}
++:root[data-theme="light"] .game > .match-start-banner b { text-shadow: none; }
++@keyframes match-start-in { from { opacity: 0; translate: 0 3px; } }
++@media (prefers-reduced-motion: reduce) {
++  :root .game > .match-start-banner { animation: none; transition: none; }
++}
++
++/* Keep each of the 22px icons separate from its fixed price line on every match card. */
++:root .game .dock .quick-dock-slots > .slot {
++  --slot-glyph-size: 22px;
++  --slot-price-height: 12px;
++  --slot-price-bottom: 3px;
++}
++:root .game .dock .quick-dock-slots > .slot > .build-slot-face > .icon {
++  position: absolute;
++  inset-block-start: calc((100% - var(--slot-price-height) - var(--slot-price-bottom) - var(--slot-glyph-size)) / 2);
++  inset-inline: 0;
++  margin-inline: auto;
++  width: var(--slot-glyph-size);
++  height: var(--slot-glyph-size);
++}
++:root .game .dock .quick-dock-slots > .slot > .build-slot-face > .cost {
++  position: absolute;
++  inset-inline: 2px;
++  inset-block-end: calc(var(--slot-price-bottom) + 1px);
++  line-height: var(--slot-price-height);
++  text-align: center;
++  white-space: nowrap;
++}
++:root .game .dock .quick-dock-slots .dock-building-glyph[data-mask-ready] {
++  -webkit-mask-size: 95% 95%;
++  mask-size: 95% 95%;
++}
++@media (hover: hover) and (pointer: fine) and (min-width: 601px) and (min-height: 531px) {
++  /* Clearance keeps the raised face away from the separator above it. */
++  :root .game .dock .deck-frame > .quick-dock-slots { padding-block-start: 7px; }
++}
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1057,15 +1057,15 @@
+         vs.recoil = Math.max(0, vs.recoil - 0.08);
+         // wake foam behind moving ships
+         const moving = dx * dx + dy * dy > 0.0004;
+-        if (wakeFinish && u.kind !== R.U_TRAIN && s > .45) {
++        if (u.kind === R.U_WARSHIP || u.kind === R.U_TRADE || u.kind === R.U_TRANSPORT) {
+           const path = vs.wakePath ??= [];
+-          const tip: [number, number] = [wx - Math.cos(ang) * 2.1, wy - Math.sin(ang) * 2.1];
++          const tip: [number, number] = [wx, wy];
+           const last = path.at(-1);
+           const gap = last ? Math.hypot(tip[0] - last[0], tip[1] - last[1]) : 0;
+           if (gap > 8 || t - (vs.wakeAt ?? t) > .45) path.length = 0;
+-          if (moving && (!path.length || gap >= (wakeFinish.rgb ? 1.05 : .65))) {
++          if (moving && (!path.length || gap >= (wakeFinish?.rgb ? 1.05 : .65))) {
+             path.push(tip);
+-            if (path.length > (wakeFinish.rgb ? 9 : 18)) path.shift();
++            if (path.length > (wakeFinish?.rgb ? 9 : 18)) path.shift();
+             vs.wakeAt = t;
+           } else if (!moving && t - (vs.wakeAt ?? 0) > .06) {
+             path.shift();
+@@ -1077,21 +1077,34 @@
+           while (start > 0) {
+             const [x, y] = path[start], [px, py] = path[start - 1];
+             length += Math.hypot(x - px, y - py) * s;
+-            if (length > 80) break;
++            if (length > 46) break;
+             start--;
+           }
+           if (start >= 0 && start < path.length - 1) {
+-            finishTrail(ctx, path.slice(start).map(([x, y]) => v.toScreen(x, y)), wakeFinish,
++            const points = path.slice(start).map(([x, y]) => v.toScreen(x, y));
++            if (moving) points.push([sx, sy]);
++            if (wakeFinish) finishTrail(ctx, points, wakeFinish,
+               this.reduceMotion ? 0 : t, wakeFinish.rgb ? 1.45 : 1.9, true);
+-          }
+-        } else if (moving && u.kind !== R.U_TRAIN && s > 0.5) {
+-          vs.wake += 1;
+-          if (vs.wake % 2 === 0) {
+-            const back = u.kind === R.U_WARSHIP ? 2.2 : 1.3;
+-            const bx = wx - Math.cos(ang) * back;
+-            const by = wy - Math.sin(ang) * back;
+-            const side = (vs.wake % 4 === 0 ? 1 : -1) * 0.8;
+-            P.add(bx, by, -Math.sin(ang) * side - Math.cos(ang) * 0.4, Math.cos(ang) * side - Math.sin(ang) * 0.4, 1.4, 0.35, 0.7, FX.foam(), Blend.Normal, 0.55, 0.8, 1.5);
++            else {
++              const [red, green, blue] = sim.owners[u.owner].color;
++              const tint = u.kind === R.U_TRADE && u.capturedCargo ? "255,218,132" : `${red},${green},${blue}`;
++              const [tx, ty] = points[0], [hx, hy] = points[points.length - 1];
++              if (Math.hypot(hx - tx, hy - ty) >= 2) {
++                const trail = ctx.createLinearGradient(tx, ty, hx, hy);
++                trail.addColorStop(0, `rgba(${tint},0)`);
++                trail.addColorStop(1, `rgba(${tint},.75)`);
++                ctx.save();
++                ctx.strokeStyle = trail;
++                ctx.lineCap = "round";
++                ctx.lineJoin = "round";
++                ctx.lineWidth = 2;
++                ctx.beginPath();
++                ctx.moveTo(tx, ty);
++                for (const [px, py] of points.slice(1)) ctx.lineTo(px, py);
++                ctx.stroke();
++                ctx.restore();
++              }
++            }
+           }
+         }
+       }
+@@ -1129,50 +1142,9 @@
+           ctx.stroke();
+           ctx.restore();
+         }
+-        const prize = mine && u.capturedCargo;
+-        if (prize && u.path && u.pi < u.path.length - 1) {
+-          ctx.save();
+-          ctx.strokeStyle = "#ffda84";
+-          ctx.lineWidth = 2.4;
+-          ctx.setLineDash([5, 5]);
+-          ctx.lineCap = "round";
+-          ctx.beginPath();
+-          let x = sx, y = sy, traveled = 0;
+-          ctx.moveTo(x, y);
+-          for (let i = u.pi + 1; i < u.path.length && i <= u.pi + 24 && traveled < 78; ++i) {
+-            const c = u.path[i];
+-            const [tx, ty] = v.toScreen((c % sim.map.NW) * 2 + 1, (c / sim.map.NW | 0) * 2 + 1);
+-            const distance = Math.hypot(tx - x, ty - y);
+-            const fraction = Math.min(1, (78 - traveled) / Math.max(distance, .01));
+-            x += (tx - x) * fraction;
+-            y += (ty - y) * fraction;
+-            traveled += distance;
+-            ctx.lineTo(x, y);
+-          }
+-          ctx.stroke();
+-          ctx.restore();
+-        }
+         drawTrade(ctx, sx, sy, ang, TRADE_LENGTH, color, t, u.uid);
+       } else if (u.kind === R.U_TRANSPORT) {
+         const L = TRANSPORT_LENGTH;
+-        {
+-          const [tx, ty] = v.toScreen(sim.map.x(u.target) + 0.5, sim.map.y(u.target) + 0.5);
+-          ctx.save();
+-          ctx.strokeStyle = `rgba(${r},${g},${b},0.85)`;
+-          ctx.lineWidth = mine || sim.owner[u.target] === this.me ? 2 : 1.2;
+-          ctx.setLineDash([7, 5]);
+-          ctx.lineDashOffset = -this.t * 18;
+-          ctx.beginPath();
+-          ctx.moveTo(sx, sy);
+-          ctx.lineTo(tx, ty);
+-          ctx.stroke();
+-          ctx.setLineDash([]);
+-          ctx.fillStyle = `rgb(${r},${g},${b})`;
+-          ctx.beginPath();
+-          ctx.arc(tx, ty, 3.5, 0, TAU);
+-          ctx.fill();
+-          ctx.restore();
+-        }
+         if (sim.transportSpeed > 1 && mine) {
+           ctx.save();
+           ctx.translate(sx, sy);
+@@ -1250,12 +1222,6 @@
+             ctx.stroke();
+             ctx.strokeStyle = "rgba(139,205,252,.9)";
+             ctx.lineWidth = 1.5;
+-            ctx.setLineDash([4, 5]);
+-            ctx.lineDashOffset = 0;
+-            ctx.beginPath();
+-            ctx.moveTo(sx, sy);
+-            ctx.lineTo(tx, ty);
+-            ctx.stroke();
+             ctx.setLineDash([]);
+             ctx.beginPath();
+             ctx.arc(tx, ty, 5, 0, TAU);

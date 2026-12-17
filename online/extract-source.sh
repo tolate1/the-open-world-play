@@ -57,3 +57,7 @@ GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-s
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-rmb-iris-sheen.diff"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-map-visual-size.diff"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-fixed-map-art.diff"
+cat "$root"/online/pages-finished-audio-part-* > "$work/pages-finished-audio.tar.gz"
+(cd "$work"; sed "s@online/@@" "$root/online/pages-finished-audio.sha256" | sha256sum --check)
+tar -xzf "$work/pages-finished-audio.tar.gz" -C "$target"
+GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-finished-update.diff"

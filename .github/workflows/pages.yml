@@ -80,6 +80,10 @@ jobs:
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-rmb-iris-sheen.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-map-visual-size.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-fixed-map-art.diff"
+          cat online/pages-finished-audio-part-* > online/pages-finished-audio.tar.gz
+          sha256sum --check online/pages-finished-audio.sha256
+          tar -xzf online/pages-finished-audio.tar.gz -C corresponding-source
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-finished-update.diff"
           tar -czf site/source.tar.gz -C corresponding-source .
       - name: Read multiplayer connection
         id: multiplayer
