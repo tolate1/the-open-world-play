@@ -72,6 +72,7 @@ jobs:
           tar -xzf online/pages-audio-polish.tar.gz -C corresponding-source
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-building-dock.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-building-touch.diff"
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-building-hover-c.diff"
           tar -czf site/source.tar.gz -C corresponding-source .
       - name: Read multiplayer connection
         id: multiplayer

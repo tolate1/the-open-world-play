@@ -1,0 +1,98 @@
+--- a/src/client/match-hud-zones.css
++++ b/src/client/match-hud-zones.css
+@@ -231,9 +231,8 @@
+     filter: brightness(1.14);
+   }
+ }
+-:root .game button[data-build-feedback]:focus-visible {
+-  outline: 2px solid var(--match-glass-ink, var(--text));
+-  outline-offset: -2px;
++:root .game button[data-build-feedback]:not(.shared-building-slot):focus-visible {
++  background: color-mix(in srgb, var(--match-glass-ink, var(--text)) 27%, var(--glass-sel));
+ }
+ @media (prefers-reduced-motion: reduce) {
+   :root .game :is(button[data-build-feedback]:not(.shared-building-slot), .scard button),
+@@ -290,26 +289,23 @@
+ /* Whole card face moves independently; the slot remains the original hit target. */
+ :root .game .dock .quick-dock-slots > .slot.shared-building-slot {
+   --build-slot-bg: #ffffff0f;
+-  --build-slot-line: #ffffff12;
+-  --build-slot-lift: -3px;
+-  --build-slot-duration: 175ms;
+-  --build-slot-ease: cubic-bezier(.2, .72, .24, 1);
+-  --build-slot-rim: 49%;
+-  --build-slot-tint: 13%;
++  --build-slot-lift: -4px;
++  --build-slot-duration: 210ms;
++  --build-slot-ease: cubic-bezier(.18, .72, .25, 1);
++  --build-slot-tint: 12%;
+   background: transparent; border-color: transparent; box-shadow: none;
+ }
+ :root .game .dock .quick-dock-slots > .shared-building-slot[data-base-item] { --build-slot-bg: #ffffff18; }
+ :root .game .dock .quick-dock-slots > .shared-building-slot.on {
+   --build-slot-bg: var(--match-glass-selection);
+-  --build-slot-line: var(--match-glass-ink);
+ }
+ :root .game .dock .shared-building-slot > .build-slot-face {
+-  position: absolute; inset: -1px; border: 1px solid var(--build-slot-line); border-radius: inherit;
++  position: absolute; inset: -1px; border: 0; border-radius: inherit;
+   box-sizing: border-box; pointer-events: none; display: flex; flex-direction: column;
+   align-items: center; justify-content: flex-end; gap: inherit; padding: inherit;
+   background: var(--build-slot-bg); overflow: hidden;
+   transition: transform var(--build-slot-duration) var(--build-slot-ease),
+-    background-color 140ms ease-out, border-color 140ms ease-out, box-shadow 140ms ease-out;
++    background-color 140ms ease-out;
+ }
+ :root .game .dock .dock-building-glyph { display: grid; place-items: center; flex: none; }
+ :root .game .dock .dock-building-glyph[data-mask-ready] {
+@@ -320,19 +316,46 @@
+ @media (hover: hover) and (pointer: fine) {
+   :root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"], :active, [data-build-pressed]):hover > .build-slot-face {
+     background: color-mix(in srgb, var(--match-glass-ink) var(--build-slot-tint), var(--build-slot-bg));
+-    border-color: color-mix(in srgb, var(--match-glass-ink) var(--build-slot-rim), transparent);
+-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--match-glass-ink) 32%, transparent);
+-  }
++  }
++}
++/* The sweep is light across the face, never a line around the button. */
++:root .game .dock .shared-building-slot > .build-slot-face::after {
++  content: ""; position: absolute; inset: -14% -48%; pointer-events: none; opacity: 0;
++  background: linear-gradient(112deg, transparent 36%, rgba(255,255,255,.21) 49%, transparent 62%);
++  transform: translateX(-68%);
++}
++@keyframes build-slot-light-sweep {
++  0% { opacity: 0; transform: translateX(-68%); }
++  22% { opacity: .82; }
++  80% { opacity: .42; }
++  100% { opacity: 0; transform: translateX(68%); }
+ }
+ @media (hover: hover) and (pointer: fine) and (min-width: 601px) and (min-height: 531px) {
+   :root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"], :active, [data-build-pressed]):hover > .build-slot-face {
+     transform: translateY(var(--build-slot-lift));
+   }
++  :root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"], :active, [data-build-pressed]):hover > .build-slot-face::after {
++    animation: build-slot-light-sweep 420ms ease-out both;
++  }
+ }
+ :root .game .dock .shared-building-slot:not(:disabled, [aria-disabled="true"]):is(:active, [data-build-pressed]) > .build-slot-face {
+   transform: translateY(1px) scale(.98);
+   background: color-mix(in srgb, var(--match-glass-ink) 19%, var(--build-slot-bg));
+ }
++/* Selected and keyboard-focused cards still have a visible fill without a rim. */
++:root .game .dock .quick-dock-slots > .slot.shared-building-slot,
++:root .game button[data-build-feedback] {
++  outline: none !important;
++  border-color: transparent !important;
++  box-shadow: none !important;
++}
++:root .game .dock .quick-dock-slots > .slot.shared-building-slot:focus-visible > .build-slot-face {
++  background-color: color-mix(in srgb, var(--match-glass-ink) 28%, var(--build-slot-bg));
++}
++@media (forced-colors: active) {
++  :root .game button[data-build-feedback]:focus-visible { text-decoration: underline; }
++}
+ @media (prefers-reduced-motion: reduce) {
+   :root .game .dock .shared-building-slot > .build-slot-face { transition: none; transform: none !important; }
+-}
++  :root .game .dock .shared-building-slot > .build-slot-face::after { display: none; }
++}
