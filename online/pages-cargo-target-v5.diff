@@ -1,0 +1,255 @@
+--- a/server/main.ts
++++ b/server/main.ts
+@@ -289,7 +289,7 @@
+   ended = false;
+ 
+   constructor(config: MatchConfig, private readonly starReward: number = ONLINE_PLAY_STARS.private, private readonly ratedAccounts?: ReadonlyMap<string, string>) {
+-    this.config = { ...config, cargoNavigationV2: true, cargoBoardingV3: true, cargoPatrolV4: true };
++    this.config = { ...config, cargoNavigationV2: true, cargoBoardingV3: true, cargoPatrolV4: true, cargoTargetV5: true };
+     if (config.ranked || config.coop) this.simulation = new Sim(serverMap(config.map), this.config);
+     this.seats = config.humans.map((hh, i) => ({ uid: hh.uid, name: hh.name, owner: i + 1, activeTicks: 0, lastOrder: -100, orders: 0, rewarded: false }));
+     matches.add(this);
+--- a/src/core/sim.ts
++++ b/src/core/sim.ts
+@@ -179,6 +179,7 @@
+   capturedCargo?: boolean;
+   navalHoldUntil?: number;
+   boardingBy?: number;
++  freightTarget?: number;
+   boardingToSid?: number;
+   missionCargo?: "gold" | "troops";
+   recipient?: number;
+@@ -4453,8 +4454,12 @@
+       !!this.owners[owner]?.alive && port.activeTick <= this.tick && this.map.coastBody[port.tile] > 0;
+   }
+ 
++  private get cargoTargetV5(): boolean {
++    return this.cfg.mode === "solo" || this.cfg.cargoTargetV5 === true;
++  }
++
+   private get cargoPatrolV4(): boolean {
+-    return this.cfg.mode === "solo" || this.cfg.cargoPatrolV4 === true;
++    return this.cargoTargetV5 || this.cfg.cargoPatrolV4 === true;
+   }
+ 
+   private get cargoBoardingV3(): boolean {
+@@ -4688,6 +4693,7 @@
+     u.retreating = false;
+     u.manualUntil = this.tick + 50;
+     if (this.cargoPatrolV4) u.navalHoldUntil = undefined; // Player's new order takes precedence.
++    if (this.cargoTargetV5) u.freightTarget = undefined;
+     return true;
+   }
+ 
+@@ -4703,6 +4709,7 @@
+       source.rejections = Math.max(source.rejections, 10);
+     }
+     tgt.owner = o.id;
++    if (this.cargoTargetV5) u.freightTarget = undefined;
+     tgt.capturedCargo = true;
+     this.setCapturedCargoRoute(tgt, prizeRoute);
+     this.tradeShips--;
+@@ -4790,9 +4797,12 @@
+     const patrol = this.cargoPatrolV4;
+     const boardingTarget = boarding && !patrol ? this.warshipTarget(u) : null;
+     const radius = R.WARSHIP_BOARD_RANGE;
++    const randomCargo = this.cargoTargetV5 ? this.pickFreightTarget(u) : null;
+     const freight = patrol && !u.retreating && (u.cargoRaidAt ?? 0) <= this.tick
+-      ? this.warshipTarget(u, radius, u.x, u.y, "freight", this.patrolCentre(u)) : boardingTarget;
+-    if (freight?.kind === R.U_TRADE) this.boardTrade(u, freight);
++      ? this.cargoTargetV5 ? randomCargo : this.warshipTarget(u, radius, u.x, u.y, "freight", this.patrolCentre(u))
++      : boardingTarget;
++    if (freight?.kind === R.U_TRADE && (!this.cargoTargetV5 ||
++        (freight.x - u.x) ** 2 + (freight.y - u.y) ** 2 <= radius ** 2)) this.boardTrade(u, freight);
+     // Fire only at warships and troop boats in the new mode; old peers retain lockstep.
+     if (this.tick - u.lastShot >= R.WARSHIP_FIRE_TICKS) {
+       const tgt = patrol ? this.warshipTarget(u) : boarding ? boardingTarget : this.warshipTarget(u);
+@@ -4823,7 +4833,7 @@
+       }
+     }
+     if (boarding && (u.navalHoldUntil ?? -1) >= this.tick) return;
+-    if (patrol) { this.patrolMovement(u); return; }
++    if (patrol) { this.patrolMovement(u, randomCargo); return; }
+     // hunt: steer towards the nearest enemy ship inside its patrol area (re-planned every second).
+     if (!u.retreating && this.tick > u.manualUntil && (this.tick + u.uid) % 10 === 0) {
+       const patrolTarget = u.patrol >= 0
+@@ -4897,7 +4907,24 @@
+     return u.patrol >= 0 ? [this.map.x(u.patrol) + .5, this.map.y(u.patrol) + .5] : [u.x, u.y];
+   }
+ 
+-  private patrolMovement(u: Unit): void {
++  private pickFreightTarget(u: Unit): Unit | null {
++    if (u.retreating) { u.freightTarget = undefined; return null; }
++    if ((u.navalHoldUntil ?? -1) >= this.tick) return null;
++    const centre = this.patrolCentre(u);
++    const followingOrder = this.tick <= u.manualUntil && (!u.path || u.pi < u.path.length - 1);
++    const reach = followingOrder ? R.WARSHIP_BOARD_RANGE : R.WARSHIP_RANGE;
++    const stillEligible = u.freightTarget === undefined ? null
++      : this.warshipTarget(u, reach, u.x, u.y, "freight", centre, u.freightTarget);
++    if (stillEligible) return stillEligible;
++    // The sample ranks all eligible cargo independent of distance. It is
++    // stable on client and server and does not advance the global RNG.
++    const salt = (this.cfg.seed ^ Math.imul(this.tick, 0x9e3779b1) ^ Math.imul(u.uid, 0x85ebca77)) | 0;
++    const picked = this.warshipTarget(u, reach, u.x, u.y, "freight", centre, undefined, salt);
++    u.freightTarget = picked?.uid;
++    return picked;
++  }
++
++  private patrolMovement(u: Unit, picked: Unit | null): void {
+     const hasPath = () => !!u.path && u.pi < u.path.length - 1;
+     const movingToOrder = this.tick <= u.manualUntil && (!u.path || hasPath());
+     if (u.retreating || movingToOrder) {
+@@ -4907,7 +4934,7 @@
+     const centre = this.patrolCentre(u);
+     // Look ahead even during the short boarding cooldown. Sailing and boarding
+     // are separate; an already captured freighter never keeps the warship busy.
+-    const freight = this.warshipTarget(u, R.WARSHIP_RANGE, u.x, u.y, "freight", centre);
++    const freight = this.cargoTargetV5 ? picked : this.warshipTarget(u, R.WARSHIP_RANGE, u.x, u.y, "freight", centre);
+     const combat = freight ? null : this.warshipTarget(u, R.WARSHIP_RANGE, u.x, u.y, "combat", centre);
+     const prey = freight ?? combat;
+     if ((this.tick + u.uid) % R.PATROL_REPLAN_TICKS === 0) {
+@@ -4945,11 +4972,12 @@
+   /** Select a combat or trade target. Older relays keep the original lockstep rules. */
+   warshipTarget(u: Unit, range: number = R.WARSHIP_RANGE, ox = u.x, oy = u.y,
+     targetClass: "any" | "combat" | "freight" = this.cargoPatrolV4 ? "combat" : "any",
+-    patrolCentre?: readonly [number, number]): Unit | null {
++    patrolCentre?: readonly [number, number], exactUid?: number, sampleSalt?: number): Unit | null {
+     const r2 = range * range;
+     let best: Unit | null = null;
+     let bp = 99;
+     let bd = 0;
++    let bestSample = Infinity;
+     const size = R.WARSHIP_RANGE;
+     const reach = range + 16;
+     const guardBody = targetClass === "freight" ? this.map.navBody[this.cargoNavCell(this.shipTile(u))] : 0;
+@@ -4976,6 +5004,7 @@
+         const cell = this.navalCells.get(y * 65536 + x);
+         if (!cell) continue;
+         for (const v of cell) {
++          if (exactUid !== undefined && v.uid !== exactUid) continue;
+           if (v.dead || v.owner === u.owner || this.allied(v.owner, u.owner)) continue;
+           if ((targetClass === "combat" && v.kind === R.U_TRADE) || (targetClass === "freight" && v.kind !== R.U_TRADE)) continue;
+           if (patrolCentre && (v.x - patrolCentre[0]) ** 2 + (v.y - patrolCentre[1]) ** 2 > R.WARSHIP_PATROL ** 2) continue;
+@@ -4997,6 +5026,17 @@
+           } else continue;
+           const d = (v.x - ox) ** 2 + (v.y - oy) ** 2;
+           if (d > r2 || (v.kind !== R.U_WARSHIP && this.inChaosRegion("safe_passage", v.x, v.y))) continue;
++          if (sampleSalt !== undefined) {
++            let hash = (sampleSalt ^ v.uid) | 0;
++            hash = Math.imul(hash ^ (hash >>> 16), 0x7feb352d);
++            hash = Math.imul(hash ^ (hash >>> 15), 0x846ca68b);
++            const score = (hash ^ (hash >>> 16)) >>> 0;
++            if (score < bestSample || (score === bestSample && v.uid < best!.uid)) {
++              best = v;
++              bestSample = score;
++            }
++            continue;
++          }
+           if (pr < bp || (pr === bp && (d < bd || (d === bd && v.uid < best!.uid)))) {
+             best = v;
+             bp = pr;
+@@ -5561,6 +5601,9 @@
+     }
+     h = (Math.imul(h, 31) + this.units.length) | 0;
+     for (const u of this.units) {
++      if (u.freightTarget !== undefined) {
++        h = (Math.imul(h, 31) + u.freightTarget) | 0;
++      }
+       if (u.navalHoldUntil !== undefined) {
+         for (const part of [u.navalHoldUntil, u.boardingBy ?? 0, u.boardingToSid ?? 0])
+           h = (Math.imul(h, 31) + part) | 0;
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -59,6 +59,8 @@
+   cargoBoardingV3?: boolean;
+   /** Negotiates faster manual-anchor freight patrols with the relay. */
+   cargoPatrolV4?: boolean;
++  /** Lockstep random merchant selection; retained until resolved or ineligible. */
++  cargoTargetV5?: boolean;
+   /** ticks of the spawn phase in multiplayer */
+   spawnTicks?: number;
+   chaos?: boolean;
+--- a/tools/tow-naval-qa.ts
++++ b/tools/tow-naval-qa.ts
+@@ -124,8 +124,58 @@
+     assert.deepEqual(s.fx.flatMap(f => f.k === "trade" ? [f.tile] : []), [home.tile]);
+ }
+ const tests: [string, () => void][] = [
++  ["V5 picks different eligible merchants on different seeds, not merely the closest", () => {
++    const picked = new Set<number>();
++    for (let seed = 1; seed <= 30; seed++) {
++      const s = fixture({seed});
++      const [own, source, dest] = PORTS.map(([id, x, y]) => port(s, id, x, y));
++      const g = ship(s, 1, 60, 33);
++      g.manualUntil = 0;
++      const a = cargo(s, source, dest), b = cargo(s, source, dest);
++      const outside = cargo(s, source, dest);
++      a.x = 62; a.y = 33; b.x = 103; b.y = 35; outside.x = 170; outside.y = 80;
++      const chosen = s["pickFreightTarget"](g);
++      assert.ok(chosen === a || chosen === b);
++      picked.add(chosen.uid);
++      assert.equal(s["pickFreightTarget"](g), chosen);
++      const other = chosen === a ? b : a;
++      other.x = 60.5; other.y = 34.5;
++      for (let i=0;i<5;i++){
++        s.tick++;
++        assert.equal(s["pickFreightTarget"](g), chosen);
++      }
++      chosen.x = 175;
++      assert.equal(s["pickFreightTarget"](g), other);
++      assert.equal(g.freightTarget, other.uid);
++      assert.notEqual(other.toSid, own.sid);
++    }
++    assert.equal(picked.size,2,"both candidates were selected, including the farther one");
++  }],
++  ["V5 matched clients stay deterministic and never board an unselected passing merchant", () => {
++    const run = () => {
++      const s = fixture();
++      const [own, source, dest] = PORTS.map(([id, x, y]) => port(s, id, x, y));
++      const g = ship(s, 1, 60, 33); g.manualUntil=0;
++      const near = cargo(s, source, dest), far = cargo(s, source, dest);
++      [near.x, near.y] = [62, 33]; [far.x, far.y] = [83, 34];
++      g.freightTarget = far.uid;
++      s.cfg.mode = "mp";
++      s.cfg.cargoTargetV5 = true;
++      s["warshipTick"](g);
++      assert.equal(near.boardingBy,undefined);
++      assert.equal(g.freightTarget, far.uid);
++      far.x = 65; far.y=33;
++      s["warshipTick"](g);
++      assert.equal(far.boardingBy,g.uid);
++      assert.equal(near.boardingBy,undefined);
++      steps(s,R.WARSHIP_BOARD_HOLD_TICKS+1);
++      assert.equal(far.toSid,own.sid);
++      return s.hash();
++    };
++    assert.equal(run(),run());
++  }],
+   ["V4 carries a steady convoy home without firing at merchants; legacy catches fewer", () => {
+-    function traffic(v4: boolean) {
++    function traffic(v4: boolean, v5 = false) {
+       const s = fixture();
+       const [own, source, dest] = PORTS.map(([id, x, y]) => port(s, id, x, y));
+       const g = ship(s, 1, 60, 33);
+@@ -134,6 +184,7 @@
+       s.cfg.cargoNavigationV2 = true;
+       s.cfg.cargoBoardingV3 = true;
+       s.cfg.cargoPatrolV4 = v4;
++      s.cfg.cargoTargetV5 = v5;
+       const convoy: Unit[] = [];
+       const times: number[] = [];
+       const stopped = new Set<number>();
+@@ -170,10 +221,11 @@
+       assert.equal(netTrade(s, before, start)[0], Math.round(capturedValue));
+       return times;
+     }
+-    const previous = traffic(false), current = traffic(true);
+-    console.log("  PATROL", JSON.stringify({ previous, current }));
++    const previous = traffic(false), current = traffic(true), random = traffic(true, true);
++    console.log("  PATROL", JSON.stringify({ previous, current, random }));
+     assert.equal(current.length, 5);
+     assert.ok(previous.length < current.length);
++    assert.ok(random.length > previous.length);
+     assert.ok(current.slice(1).every((time, i) => time - current[i] >= R.PATROL_TRADE_RELOAD + R.WARSHIP_BOARD_HOLD_TICKS));
+   }],
+   ["V4 a player move changes the patrol point; old-lane freight is not chased outside it", () => {
