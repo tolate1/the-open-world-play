@@ -1,0 +1,493 @@
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -22,7 +22,7 @@
+ import { closingConfirmation, haptic } from "./tg";
+ import { h, icon, modal, toast } from "./ui";
+ import { showHelp } from "./help";
+-import { artilleryGain, sfx, tectonicRumble } from "./sound";
++import { artilleryGain, sfx, stopCountryImpactSounds, tectonicRumble } from "./sound";
+ import { CaptureCadence } from "./capture-cadence";
+ import { arsenalCode, arsenalKeyLabel, arsenalKeySettings } from "./arsenal-keys";
+ import { soundSettings } from "./sound-settings";
+@@ -275,6 +275,8 @@
+ 
+   dispose(): void {
+     cancelAnimationFrame(this.raf);
++    this.r.disposeCountryPresentation();
++    stopCountryImpactSounds();
+     for (const id of this.launchSounds) clearTimeout(id);
+     this.launchSounds.clear();
+     this.stopSpectators?.();
+@@ -342,6 +344,7 @@
+     if (!PHONE || this.pointers.size > 0 || now - this.lastDraw >= PHONE_FRAME_MS) {
+       this.lastDraw = now;
+       this.r.frame(true, false, this.s.paused);
++      if (this.r.takeCountryImpact() && !document.hidden) sfx("mirv-drum", .74);
+     }
+     if (prevPhase === "spawn" && sim.phase === "playing") {
+       this.updateHud();
+@@ -403,9 +406,6 @@
+       case "volcano":
+         sfx("boom", near * .7, 0, "chaos");
+         break;
+-      case "split":
+-        sfx("mirv-drum", Math.max(.35, near));
+-        break;
+       case "meteor_impact":
+         sfx("boom", Math.max(.65, near));
+         break;
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -1,5 +1,6 @@
+ import { pairedSinkDelays } from "./naval-tracer";
+ import { uiCanvasFont } from "./typography";
++import { CountryBurstPresentation, type CountryTrail } from "./country-burst-presentation";
+ import { paintWorldTerrain } from "./world-terrain-paint";
+ import { drawCampaignRivers, type CampaignVictoryMap } from "./campaign-victory-map";
+ import { localTerritoryInk, localTerritoryPixel, territoryPixel } from "./standard-territory-ink";
+@@ -70,6 +71,10 @@
+   private tctx: CanvasRenderingContext2D;
+   private img: ImageData;
+   private px: Uint32Array;
++  private readonly paintedOwners: Uint16Array;
++  private readonly countryBurst = new CountryBurstPresentation();
++  private countryImpactAudible = false;
++  private countryTrails: CountryTrail[] = [];
+   private colors: Uint32Array = new Uint32Array(1);
+   private borderColors: Uint32Array = new Uint32Array(1);
+   private lightColors: Uint32Array = new Uint32Array(1);
+@@ -176,6 +181,7 @@
+     this.tctx = this.terr.getContext("2d")!;
+     this.img = this.tctx.createImageData(W, H);
+     this.px = new Uint32Array(this.img.data.buffer);
++    this.paintedOwners = sim.owner.slice();
+     this.refreshColors();
+     if (this.hasCaptureSkin) (this.surfaces ??= new SurfaceSkinRenderer()).syncOwnership(sim, this.surfaceOf, []);
+     for (let t = 0; t < sim.N; t++) this.paint(t);
+@@ -281,6 +287,8 @@
+ 
+   private paint(t: number): void {
+     const sim = this.sim;
++    this.paintedOwners[t] = sim.owner[t];
++    if (this.countryBurst.held.has(t) && sim.owner[t] === 0 && !sim.flooded[t]) return;
+     if (sim.flooded[t]) {
+       this.px[t] = sim.flooded[t] === 2 && !this.worldStyle ? 0xff9a9a8f : 0;
+       return;
+@@ -361,6 +369,17 @@
+       this.pangaeaAttempt = undefined;
+     }
+     const d = sim.dirty;
++    const fxNow = performance.now();
++    // Only read the existing active territory transition. The client never writes to it.
++    const activeCountry = this.activeCountryPresentation();
++    if (this.terrainBytes !== sim.map.bytes || this.pangaea) this.countryBurst.ordinaryEffect();
++    const staged = this.countryBurst.update(fxNow, this, sim.W, d, activeCountry?.map(s => s.target) ?? [],
++      tile => this.priorClearedOwner(tile));
++    this.countryTrails = staged.trails;
++    if (staged.impact) {
++      this.world.countryImpact(staged.impact.x, staged.impact.y, fxNow);
++      this.countryImpactAudible = true;
++    }
+     if (sim.map.geography && d.length) this.campaignFrontiersDirty = true;
+     if (this.colors.length !== sim.owners.length) this.refreshColors();
+     const style = this.backdropStyle ?? this.testWorldStyle ?? sim.chaosWorldStyle;
+@@ -428,8 +447,8 @@
+     if (this.hasCaptureSkin && d.length) (this.surfaces ??= new SurfaceSkinRenderer()).syncOwnership(sim, this.surfaceOf, d);
+     if (this.opticOf.includes("chromatic-aberration") || this.optics)
+       (this.optics ??= new LandOpticsRenderer()).syncCaptures(sim, this.opticOf, d, performance.now());
+-    if (d.length === 0) return;
+-    if (d.length > sim.N / 16) {
++    if (!d.length && !staged.release.length) return;
++    if (d.length + staged.release.length > sim.N / 16) {
+       for (let tile = 0; tile < sim.N; tile++) this.paint(tile);
+       this.tctx.putImageData(this.img, 0, 0);
+       this.pangaea?.repaint(this.terrain, this.terr);
+@@ -440,9 +459,8 @@
+     const box = this.dirtyBox;
+     const now = performance.now();
+     const glow = sim.phase === "playing" && d.length < 4000;
+-    for (let i = 0; i < d.length; i++) {
+-      const t = d[i];
+-      if (glow && sim.owner[t] !== 0) this.world.conquered(t, now);
++    for (const list of [d, staged.release]) for (const t of list) {
++      if (list === d && glow && sim.owner[t] !== 0) this.world.conquered(t, now);
+       const x = t % W;
+       const y = (t / W) | 0;
+       this.paint(t);
+@@ -465,8 +483,50 @@
+     this.dirtyBox = [Infinity, Infinity, -1, -1];
+   }
+ 
++  private activeCountryPresentation(): readonly { readonly target: number }[] {
++    return (this.sim as unknown as {
++      readonly countrySweeps?: readonly { readonly target: number }[];
++    }).countrySweeps ?? [];
++  }
++
++  private priorClearedOwner(tile: number): number {
++    const sim = this.sim;
++    return !sim.owner[tile] && !sim.flooded[tile] && (sim.flags[tile] & F_FALLOUT) ? this.paintedOwners[tile] : 0;
++  }
++
++  takeCountryImpact(): boolean {
++    const impact = this.countryImpactAudible;
++    this.countryImpactAudible = false;
++    return impact;
++  }
++
++  disposeCountryPresentation(): void {
++    this.countryBurst.clear();
++    this.countryTrails = [];
++    this.countryImpactAudible = false;
++  }
++
+   addFx(list: Fx[]): number[] {
+-    const now = performance.now();
++    const now = performance.now();
++    const otherEffect = list.some(f => f.k === "nuke" || f.k === "meteor_impact" || f.k === "volcano");
++    const splits = list.filter(f => f.k === "split");
++    if (otherEffect) this.countryBurst.ordinaryEffect();
++    for (const f of splits) {
++      let fallback = 0;
++      if (!otherEffect && !this.activeCountryPresentation().length && splits.length === 1) {
++        const { map, dirty } = this.sim;
++        const x = Math.floor(f.x), y = Math.floor(f.y);
++        if (map.inside(x, y)) fallback = this.priorClearedOwner(map.tile(x, y));
++        // A very small patch may already have cleared before the frame. Use only unambiguous observations.
++        if (!fallback) for (const tile of dirty) {
++          const owner = this.priorClearedOwner(tile);
++          if (!owner) continue;
++          if (fallback && fallback !== owner) { fallback = 0; break; }
++          fallback = owner;
++        }
++      }
++      this.countryBurst.split(now, this.scale, f, fallback);
++    }
+     const impactDelays = pairedSinkDelays(list);
+     for (const [index, fx] of list.entries()) {
+       const prismBuild = fx.k === "build" && fx.placed && this.skinOf[fx.owner]?.light === "scorched";
+@@ -973,6 +1033,7 @@
+       else this.drawLabels(ctx, compact);
+     }
+     this.drawChaosMarkers(ctx);
++    w.drawCountryTrails(ctx, view, this.countryTrails);
+     w.drawBursts(ctx, view, now);
+     if (this.me !== 0) w.drawFronts(ctx, view);
+     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1,5 +1,6 @@
+ import { navalTracerMs } from "../naval-tracer";
+ import { uiCanvasFont } from "../typography";
++import type { CountryTrail } from "../country-burst-presentation";
+ // Everything that moves on the map: smooth unit interpolation, structures with live parts, ships,
+ // trains, missiles, wakes, smoke, explosions, interceptors, shields, conquest glow, camera shake.
+ import * as R from "../../core/rules";
+@@ -30,7 +31,7 @@
+ }
+ 
+ interface Burst {
+-  kind: "tesla" | "meteor" | "finish" | "nuke" | "interceptor" | "shock" | "flashring" | "split" | "tracer" | "naval-tracer" | "naval-splash" | "beam" | "orbital_beam" | "dome_break" | "signal" | "loss" | "gain" | "eruption" | "rift";
++  kind: "tesla" | "meteor" | "finish" | "nuke" | "interceptor" | "shock" | "flashring" | "split" | "country-burst" | "tracer" | "naval-tracer" | "naval-splash" | "beam" | "orbital_beam" | "dome_break" | "signal" | "loss" | "gain" | "eruption" | "rift";
+   x: number;
+   y: number;
+   r: number;
+@@ -232,10 +233,6 @@
+         break;
+       case "split":
+         this.bursts.push({ kind: "split", x: f.x, y: f.y, r: 10, t0: now, dur: 700 });
+-        for (let i = 0; i < 40; i++) {
+-          const a = Math.random() * TAU;
+-          P.add(f.x, f.y, Math.cos(a) * 30, Math.sin(a) * 30, 0.6, 0.6, 0, FX.spark(), Blend.Add, 1, 2, 2);
+-        }
+         break;
+       case "launch": {
+         const x = sim.map.x(f.tile) + 0.5;
+@@ -1569,6 +1566,43 @@
+   }
+ 
+   /** Explosions, interceptors and the white flash; drawn last (screen space). */
++  /** Decorative leading marks connect a split cue to already-resolved map pixels. */
++  drawCountryTrails(ctx: CanvasRenderingContext2D, v: View, trails: readonly CountryTrail[]): void {
++    if (this.reduceMotion || !trails.length) return;
++    ctx.save();
++    ctx.lineCap = "round";
++    for (const trail of trails) {
++      const [sx, sy] = v.toScreen(trail.from.x, trail.from.y);
++      const [ex, ey] = v.toScreen(trail.to.x, trail.to.y);
++      const dx = ex - sx, dy = ey - sy, d = Math.hypot(dx, dy);
++      if (d < 10) continue;
++      const bow = Math.min(48, d * .14);
++      const bx = sx + dx * .52, by = sy + dy * .5 - bow;
++      const point = (t: number): [number, number] => {
++        const q = 1 - t;
++        return [q * q * sx + 2 * q * t * bx + t * t * ex, q * q * sy + 2 * q * t * by + t * t * ey];
++      };
++      const at = trail.phase, tail = Math.max(0, at - Math.min(.5, 95 / d));
++      for (let i = 0; i < 6; i++) {
++        const a = point(tail + (at - tail) * i / 6);
++        const b = point(tail + (at - tail) * (i + 1) / 6);
++        ctx.strokeStyle = `rgba(255,140,204,${.1 + .13 * i})`;
++        ctx.lineWidth = 1 + .12 * i;
++        ctx.beginPath();
++        ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
++        ctx.stroke();
++      }
++      const [x, y] = point(at);
++      ctx.fillStyle = "#ffe3f1";
++      ctx.beginPath(); ctx.arc(x, y, 2.4, 0, TAU); ctx.fill();
++    }
++    ctx.restore();
++  }
++
++  countryImpact(x: number, y: number, now: number): void {
++    this.bursts.push({ kind: "country-burst", x, y, r: 10, t0: now, dur: 1560 });
++  }
++
+   drawBursts(ctx: CanvasRenderingContext2D, v: View, now: number): void {
+     const map = this.sim.map;
+     for (const s of this.sim.structures) {
+@@ -1909,11 +1943,50 @@
+         ctx.restore();
+       } else if (b.kind === "split") {
+         keep.push(b);
+-        ctx.strokeStyle = `rgba(255,220,120,${1 - k})`;
+-        ctx.lineWidth = 3;
++        ctx.save();
++        const phase = Math.min(1, k * 1.65);
++        ctx.globalAlpha = (1 - k) * .85;
++        ctx.lineWidth = 1.45;
++        ctx.strokeStyle = "#ff9ad5";
++        ctx.beginPath();
++        ctx.arc(sx, sy, this.reduceMotion ? 12 : 6 + phase * 10, 0, TAU);
++        ctx.stroke();
++        if (!this.reduceMotion) for (let ray = -2; ray <= 2; ray++) {
++          const x = ray * (5 + 16 * phase), y = phase * (23 - Math.abs(ray) * 3);
++          ctx.beginPath();
++          ctx.moveTo(sx + x * .18, sy + y * .12);
++          ctx.quadraticCurveTo(sx + x * .65, sy + y * .1, sx + x, sy + y);
++          ctx.stroke();
++          ctx.fillStyle = "#ffd9ec";
++          ctx.fillRect(sx + x - 1.3, sy + y - 1.3, 2.6, 2.6);
++        }
++        ctx.restore();
++      } else if (b.kind === "country-burst") {
++        keep.push(b);
++        const r = Math.max(14, Math.min(31, 12 + v.scale * 4));
++        ctx.save();
++        ctx.globalAlpha = (1 - k) * .76;
++        ctx.fillStyle = "#29252f";
++        ctx.beginPath();
++        ctx.ellipse(sx, sy, r * .43, r * .3, 0, 0, TAU);
++        ctx.fill();
++        if (!this.reduceMotion) {
++          ctx.globalAlpha = (1 - k) * .53;
++          ctx.drawImage(FX.smoke(), sx - r, sy - r * (1 + k * .9), 2 * r, 2 * r);
++        }
++        const ring = this.reduceMotion ? r * .73 : r * (.32 + .88 * Math.sqrt(Math.min(1, 2 * k)));
++        ctx.globalAlpha = Math.min(1, (1 - k) * 1.4) * (this.reduceMotion ? .54 : .81);
++        ctx.strokeStyle = "#fff0d7";
++        ctx.lineWidth = 1.5;
+         ctx.beginPath();
+-        ctx.arc(sx, sy, 6 + 40 * k, 0, TAU);
++        ctx.arc(sx, sy, ring, 0, TAU);
+         ctx.stroke();
++        if (!this.reduceMotion && k < .23) {
++          ctx.globalCompositeOperation = "lighter";
++          ctx.globalAlpha = (1 - k / .23) * .92;
++          ctx.drawImage(FX.fireHot(), sx - r * .7, sy - r * .7, r * 1.4, r * 1.4);
++        }
++        ctx.restore();
+       } else if (b.kind === "rift") {
+         keep.push(b);
+         const base = b.r * v.scale;
+--- a/src/client/sound.ts
++++ b/src/client/sound.ts
+@@ -111,6 +111,14 @@
+ const loading = new Set<Sfx>();
+ const lastAt = new Map<Sfx, number>();
+ const voices = new Map<Sfx, number>();
++const countryImpactSounds = new Set<AudioBufferSourceNode>();
++
++export function stopCountryImpactSounds(): void {
++  for (const note of countryImpactSounds) {
++    try { note.stop(); } catch { /* The source may already be ending. */ }
++  }
++  countryImpactSounds.clear();
++}
+ export type EffectChannel = "shots" | "explosions" | "capture" | "interface" | "chaos";
+ export type SoundChannel = "effects" | "music" | EffectChannel;
+ 
+@@ -305,7 +313,11 @@
+   } else src.connect(g);
+   g.connect(master);
+   voices.set(name, (voices.get(name) ?? 0) + 1);
+-  src.onended = () => voices.set(name, Math.max(0, (voices.get(name) ?? 1) - 1));
++  if (name === "mirv-drum") countryImpactSounds.add(src);
++  src.onended = () => {
++    countryImpactSounds.delete(src);
++    voices.set(name, Math.max(0, (voices.get(name) ?? 1) - 1));
++  };
+   src.start();
+ }
+ 
+--- /dev/null
++++ b/src/client/country-burst-presentation.ts
+@@ -0,0 +1,157 @@
++// Visual-only staging of territory pixels that have already changed in the match.
++// All groups and times belong to the renderer; they never change ownership or gameplay.
++type Point = { x: number; y: number };
++export type CountryTrail = { from: Point; to: Point; phase: number };
++type Group = { key: number; tiles: number[]; sumX: number; sumY: number; born: number; point?: Point };
++type View = { vw: number; vh: number; toScreen(x: number, y: number): [number, number] };
++const INTRO_MS = 430;
++const TRAIL_MS = 370;
++const BEAT_MS = 166;
++const MAX_HOLD_MS = 3780;
++const MAX_GROUPS = 20;
++
++export class CountryBurstPresentation {
++  readonly held = new Set<number>();
++  private groups = new Map<number, Group>();
++  private played = new Map<number, number>();
++  private activeUntil = -Infinity;
++  private nextAt = 0;
++  private side = 24;
++  private sideCalibrated = false;
++  private lastTargets = new Set<number>();
++  private targetGrace = -Infinity;
++  private mixedEffects = false;
++  private origin?: Point;
++  private splitAt = 0;
++
++  split(now: number, scale: number, origin: Point, fallbackOwner = 0): void {
++    if (!this.groups.size) {
++      this.origin = origin;
++      this.splitAt = now;
++      this.played.clear();
++      this.sideCalibrated = false;
++      this.side = Math.max(10, Math.min(48, Math.round(44 / Math.max(.25, scale))));
++      this.nextAt = now + INTRO_MS;
++    }
++    this.activeUntil = now + 5200;
++    if (fallbackOwner) {
++      this.lastTargets.add(fallbackOwner);
++      this.targetGrace = now + 240;
++    }
++  }
++
++  // In an ambiguous frame let unrelated effects remain immediate.
++  ordinaryEffect(): void { this.mixedEffects = true; }
++
++  private release(group: Group, out: number[]): void {
++    this.groups.delete(group.key);
++    for (const tile of group.tiles) {
++      this.held.delete(tile);
++      out.push(tile);
++    }
++  }
++
++  update(now: number, view: View, mapWidth: number, dirty: readonly number[],
++    activeTargets: readonly number[], captureOwner: (tile: number) => number):
++    { release: number[]; impact?: Point; trails: CountryTrail[] } {
++    const release: number[] = [];
++    if (this.mixedEffects) {
++      this.mixedEffects = false;
++      for (const g of this.groups.values()) this.release(g, release);
++      return { release, trails: [] };
++    }
++    if (now < this.activeUntil && activeTargets.length) {
++      this.activeUntil = Math.max(this.activeUntil, now + 900);
++      this.lastTargets = new Set(activeTargets);
++      this.targetGrace = now + 240;
++    }
++    const visible = (x: number, y: number): boolean => {
++      const [sx, sy] = view.toScreen(x, y);
++      return sx >= 6 && sy >= 6 && sx <= view.vw - 6 && sy <= view.vh - 6;
++    };
++    if (now <= this.targetGrace) {
++      const eligible: Point[] = [];
++      const tiles: number[] = [];
++      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
++      for (const t of dirty) {
++        if (this.held.has(t)) continue;
++        const owner = captureOwner(t);
++        if (!owner || !this.lastTargets.has(owner)) continue;
++        const x = t % mapWidth + .5, y = Math.floor(t / mapWidth) + .5;
++        if (!visible(x, y)) continue;
++        eligible.push({ x, y });
++        tiles.push(t);
++        x0 = Math.min(x0, x); x1 = Math.max(x1, x);
++        y0 = Math.min(y0, y); y1 = Math.max(y1, y);
++      }
++      if (!this.sideCalibrated && tiles.length) {
++        this.sideCalibrated = true;
++        // A large resolved batch still gets a full staged cover, rather than vanishing
++        // wherever it exceeded the visible cue budget.
++        const w = x1 - x0 + 1, h = y1 - y0 + 1;
++        this.side = Math.max(this.side, Math.ceil(Math.max(w / 5, h / 4, Math.sqrt(w * h / 13))));
++      }
++      const side = this.side, columns = Math.ceil(mapWidth / side);
++      for (const [i, point] of eligible.entries()) {
++        const { x, y } = point, t = tiles[i];
++        const key = Math.floor(y / side) * columns + Math.floor(x / side);
++        if (now - (this.played.get(key) ?? -Infinity) < 550) continue;
++        let g = this.groups.get(key);
++        if (!g && this.groups.size >= MAX_GROUPS) {
++          // Associate overflow pixels with the nearest not-yet-revealed canvas patch.
++          let distance = Infinity;
++          for (const pending of this.groups.values()) {
++            const d = (x - pending.sumX / pending.tiles.length) ** 2 +
++              (y - pending.sumY / pending.tiles.length) ** 2;
++            if (d < distance) { distance = d; g = pending; }
++          }
++        }
++        if (!g) {
++          g = { key, tiles: [], sumX: 0, sumY: 0, born: now };
++          this.groups.set(key, g);
++        }
++        g.tiles.push(t);
++        g.sumX += x;
++        g.sumY += y;
++        this.held.add(t);
++      }
++    }
++
++    const next: { group: Group; point: Point }[] = [];
++    for (const g of this.groups.values()) {
++      const point = g.point ?? { x: g.sumX / g.tiles.length, y: g.sumY / g.tiles.length };
++      if (now - g.born > MAX_HOLD_MS || !visible(point.x, point.y)) {
++        this.release(g, release);
++      } else if (next.length < 4) next.push({ group: g, point });
++    }
++    let impact: Point | undefined;
++    if (next.length && now >= this.nextAt) {
++      const ready = next.shift()!;
++      this.release(ready.group, release);
++      this.played.set(ready.group.key, now);
++      this.nextAt = now + BEAT_MS;
++      impact = ready.point;
++    }
++    const trails: CountryTrail[] = [];
++    const origin = this.origin;
++    if (origin) for (let i = 0; i < next.length; i++) {
++      const end = this.nextAt + i * BEAT_MS;
++      const start = Math.max(this.splitAt, end - TRAIL_MS);
++      if (now < start) continue;
++      const { group, point } = next[i];
++      group.point = point; // A leading cosmetic marker always ends at this same visual patch.
++      trails.push({ from: origin, to: point, phase: Math.min(1, (now - start) / Math.max(1, end - start)) });
++    }
++    return { release, impact, trails };
++  }
++
++  clear(): void {
++    this.held.clear();
++    this.groups.clear();
++    this.played.clear();
++    this.lastTargets.clear();
++    this.activeUntil = this.targetGrace = -Infinity;
++    this.mixedEffects = false;
++    this.origin = undefined;
++  }
++}
