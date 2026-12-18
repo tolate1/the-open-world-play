@@ -1,0 +1,146 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>The Open World · Лаборатория звуков</title>
+<style>
+:root{color-scheme:dark;font:16px/1.45 "SF Pro Rounded",system-ui,sans-serif;background:#101721;color:#eff4ff}*{box-sizing:border-box}body{max-width:920px;margin:0 auto;padding:24px 16px 48px}h1{margin:.5rem 0}p{color:#c1cada}header{background:#182331f5;z-index:2;border:1px solid #536a83;border-radius:16px;display:flex;align-items:center;gap:12px;padding:8px 12px;flex-wrap:wrap}a{color:#9ed7ff}section{border:1px solid #3c526a;border-radius:16px;margin:16px 0;padding:14px;background:#1a2534}h2{font-size:19px;margin:0 0 8px}article{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid #394b5e;padding:9px 0}article a{font-size:13px}.external-listen{display:inline-flex;align-items:center;min-height:44px;border:1px solid #637ea0;border-radius:10px;background:#263a51;padding:6px 12px;text-decoration:none}.external-listen:focus-visible{outline:2px solid #c1e9ff;outline-offset:2px}button{border:1px solid #637ea0;border-radius:10px;min-height:44px;background:#263a51;color:#fff;padding:6px 12px;font:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid #c1e9ff;outline-offset:2px}small{color:#b4cadf}.status{min-height:1.5rem;color:#c3e7fc;margin:8px 0}fieldset{border:0;padding:0;margin:0 0 8px}label{cursor:pointer}input[type=range]{width:90px;vertical-align:middle}
+
+.layout{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;align-items:start}.screen{position:sticky;top:10px}.screen :is(video,iframe){width:100%;aspect-ratio:16/10;min-height:220px;background:#142b39;border:0;border-radius:10px;display:block}.screen [hidden]{display:none}.screen p{min-height:1.5em;margin:8px 0}.opts,.actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}button[aria-pressed=true]{background:#295244;border-color:#76cbaa}.item-copy b{display:block}.listen-status{display:block;min-height:0}.listen-status:empty{display:none}.actions [data-listen]{min-width:100px}@media(max-width:700px){header{position:sticky;top:env(safe-area-inset-top);gap:8px}.screen{scroll-margin-top:115px}}
+@media(max-width:700px){.layout{display:flex;flex-direction:column;gap:0}.screen{order:-1;position:static;width:100%;margin-bottom:0}main{width:100%}}
+</style><body><a href="../">← К игре</a><h1>Лаборатория звуков</h1><p>Выбранный захват C, металлические варианты спуска лодки и 10 новых взрывов для обычной ядерки. «Слушать» играет звук прямо в карточке; «Слушать на Pixabay» открывает запись на сайте автора. «Сцена» отдельно открывает пример из The Open World. «Выбрать» сохраняет вариант. На звук в матчах выбор не влияет.</p>
+<header><label>Громкость <input id="volume" type="range" min="0" max="100" value="65"></label><button id="stop" type="button">Стоп</button><button id="copy" type="button">Скопировать выбор</button><small id="status" role="status">Ничего не выбрано</small></header>
+<div class="layout"><main id="groups"></main><section class="screen" aria-label="Прослушивание в сцене">
+<h2>В игре</h2><iframe id="match" title="Тестовый матч The Open World" hidden></iframe>
+<p id="playing" role="status">Нажми «Сцена» рядом с вариантом.</p>
+<div class="opts" id="tempo"><small>Темп захвата:</small><label><input type="radio" name="tempo" value="slow" checked> Медленный</label><label><input type="radio" name="tempo" value="fast"> Быстрый</label></div>
+</section></div><footer><small>Записи не синтезированы. <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">Новые записи: CC0</a>. <a href="https://pixabay.com/service/license-summary/" target="_blank" rel="noopener noreferrer">Лицензия Pixabay</a>.</small></footer>
+<script type="module">
+const $=s=>document.querySelector(s), root=$('#groups'), status=$('#status'), volume=$('#volume'), playing=$('#playing'), match=$('#match');
+const sections={capture:'Захват территории',impact:'Взрыв обычной ядерки',boat:'Спуск десантной лодки',launch:'Спуск военного корабля',shot:'Архив · выстрел корабля'};
+const make=(name,text)=>{const el=document.createElement(name);if(text)el.textContent=text;return el};
+const key='tow.sound-preview.pixabay.v1';
+let choices={capture:'C',impact:'10'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
+choices.capture='C';
+let catalog=[], current, mode, serial=0, ctx, bus, clip, voices = new Set(), cache=new Map(), activeListen, activeStatus;
+const cueTitle=item=>item.num+' · '+item.name;
+function clearCard(){
+ if(activeListen){activeListen.textContent='Слушать';activeListen.setAttribute('aria-label',activeListen.dataset.label);}
+ if(activeStatus)activeStatus.textContent='';
+ activeListen=activeStatus=undefined;
+}
+function audio(){
+ ctx??=new (window.AudioContext||window.webkitAudioContext)();
+ if(!bus){bus=ctx.createGain();bus.connect(ctx.destination);}
+ bus.gain.value=Number(volume.value)/100;
+ return ctx.resume();
+}
+function loadCue(item){
+ if(!cache.has(item.num)){
+  const url=item.cue||(item.num==='C'?'cues/C.wav':null)||'cues/'+(item.num==='10'?'10-match':item.num)+'.mp4';
+  const pending=fetch(url).then(r=>{if(!r.ok)throw Error('cue');return r.arrayBuffer()}).then(b=>ctx.decodeAudioData(b));
+  cache.set(item.num,pending);
+  pending.catch(()=>{if(cache.get(item.num)===pending)cache.delete(item.num)});
+ }
+ return cache.get(item.num);
+}
+function speak(buffer,offset=0,duration){
+ const n=ctx.createBufferSource();n.buffer=buffer;voices.add(n);
+ const gate=ctx.createGain();n.connect(gate).connect(bus);
+ if(duration!==undefined){
+  gate.gain.setValueAtTime(1,ctx.currentTime);
+  gate.gain.setValueAtTime(1,ctx.currentTime+duration-.15);
+  gate.gain.linearRampToValueAtTime(0,ctx.currentTime+duration);
+ }
+ n.onended=()=>{voices.delete(n);n.disconnect();gate.disconnect()};
+ if(duration===undefined)n.start();else n.start(0,offset,duration);
+ return n;
+}
+async function listen(item,button,label){
+ if(mode==='listen'&&activeListen===button){stop();return;}
+ const request=++serial;silence();mode='listen';current=item;
+ activeListen=button;activeStatus=label;label.textContent='Загрузка…';button.textContent='Стоп';button.setAttribute('aria-label','Остановить '+cueTitle(item));
+ try{
+  await audio();
+  const buffer=await loadCue(item);
+  if(request!==serial)return;
+  label.textContent='Играет';
+  const n=item.num==='10'?speak(buffer,IMPACT_START,IMPACT_DURATION):speak(buffer);
+  n.addEventListener('ended',()=>{if(request===serial){clearCard();mode=current=undefined;}},{once:true});
+ }catch{if(request===serial){clearCard();mode=current=undefined;label.textContent='Не удалось воспроизвести.';}}
+}
+const IMPACT_START=4.21, IMPACT_DURATION=1.7;
+function silence(){
+ for(const n of voices){try{n.stop()}catch{}}
+ voices.clear();
+ if(!match.hidden)match.src='about:blank';match.hidden=true;clip=undefined;clearCard();
+}
+function stop(){serial++;silence();mode=current=undefined;playing.textContent='Остановлено.'}
+async function play(item,reveal=false){
+ const request=++serial;silence();current=item;mode='scene';playing.dataset.cues='0';
+ if(reveal&&matchMedia('(max-width:700px)').matches)$('.screen').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+ playing.textContent=item.num+' · '+item.name+' · загрузка сцены…';
+ if(item.group==='impact')return;
+ try{
+  await audio();
+  const buffer=await loadCue(item);
+  if(request!==serial)return;
+  clip=buffer;
+  const target=new URL('../',location.href);
+  target.searchParams.set('audio-lab',item.group);
+  target.searchParams.set('tempo',$('input[name=tempo]:checked').value);
+  target.searchParams.set('run',String(request));
+  target.searchParams.set('lab-v','3');
+  match.hidden=false;match.src=target.href;
+ }catch{if(request===serial)playing.textContent='Не удалось загрузить звук. Можно открыть источник.';}
+}
+addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==match.contentWindow||mode!=='scene'||!current||e.data?.scene!==current.group||String(e.data?.run)!==String(serial))return;
+ const label=current.num+' · '+current.name;
+ if(e.data.kind==='audio-lab-ready')playing.textContent=label+' · настоящий тестовый матч';
+ if(e.data.kind==='audio-lab-ended')playing.textContent=label+' · сцена завершена';
+ if(e.data.kind==='audio-lab-error')playing.textContent='Не удалось загрузить карту тестового матча.';
+ if(e.data.kind==='audio-lab-cue'&&clip&&ctx&&bus){
+  playing.dataset.cues=String(Number(playing.dataset.cues||0)+1);
+  speak(clip);
+ }
+});
+function paint(){
+ for(const button of root.querySelectorAll('[data-choice]')){
+  const on=choices[button.dataset.group]===button.dataset.choice;
+  button.textContent=on?'Выбрано':'Выбрать';button.setAttribute('aria-pressed',String(on));
+ }
+ const count=catalog.filter(i=>choices[i.group]===i.num).length;
+ status.textContent=count?'Выбрано '+count+' из '+Object.keys(sections).length:'Ничего не выбрано';
+}
+function render(){
+ for(const [g,title] of Object.entries(sections)){
+  const section=make('section');section.append(make('h2',title));
+  if(g==='impact')section.append(make('p','Сверху текущий звук игры. Новые варианты только для обычных ядерок, не для MIRV.'));
+  if(g==='shot')section.append(make('p','Выстрел корабля в матчах сейчас беззвучный. Здесь остались прежние звуки для сравнения.'));
+  for(const item of catalog.filter(i=>i.group===g)){
+   const row=make('article'), copy=make('div');copy.className='item-copy';copy.append(make('b',item.num+' · '+item.name));
+   const a=make('a',(item.source||'Pixabay')+' · '+item.author);a.href=item.url;a.target='_blank';a.rel='noopener noreferrer';copy.append(a);
+   const actions=make('div');actions.className='actions';
+   const label=make('small');label.className='listen-status';label.setAttribute('role','status');copy.append(label);
+   const sample=make('button','Слушать');sample.dataset.listen=item.num;sample.dataset.label='Слушать '+cueTitle(item);sample.setAttribute('aria-label',sample.dataset.label);sample.onclick=()=>void listen(item,sample,label);
+   const scene=make('button','Сцена');scene.setAttribute('aria-label','Сцена '+cueTitle(item));scene.onclick=()=>void play(item,true);
+   const choose=make('button');choose.dataset.choice=item.num;choose.dataset.group=g;choose.setAttribute('aria-label','Выбор '+item.num+' · '+item.name);
+   choose.onclick=()=>{if(choices[g]===item.num)delete choices[g];else choices[g]=item.num;try{localStorage.setItem(key,JSON.stringify(choices));}catch{}paint()};
+   if(item.external){
+    const jump=make('a','Слушать на Pixabay ↗');jump.className='external-listen';jump.href=item.url;jump.target='_blank';jump.rel='noopener noreferrer';actions.append(jump);
+   }else{actions.append(sample);if(g!=='impact' && (g!=='boat'||item.scene))actions.append(scene);}
+   if(item.num==='C'){choose.disabled=true;} actions.append(choose);row.append(copy,actions);section.append(row);
+  }
+  root.append(section);
+ }
+ paint();
+}
+$('#stop').onclick=stop;
+$('#copy').onclick=async()=>{
+ const selected=catalog.filter(i=>choices[i.group]===i.num);
+ if(!selected.length){status.textContent='Сначала выбери вариант.';return;}
+ const note=selected.map(i=>sections[i.group]+' — №'+i.num+' «'+i.name+'»').join(' / ');
+ try{await navigator.clipboard.writeText(note);status.textContent='Выбор скопирован.';}catch{status.textContent=note;}
+};
+volume.oninput=()=>{if(bus)bus.gain.setTargetAtTime(Number(volume.value)/100,ctx.currentTime,.015)};
+$('#tempo').onchange=()=>{if(mode==='scene'&&current?.group==='capture')void play(current)};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&current)stop()});
+try{const res=await fetch('catalog-live-v3.json');if(!res.ok)throw Error();catalog=await res.json();render();}catch{root.textContent='Каталог не загрузился. Обнови страницу.'}
+</script></body></html>

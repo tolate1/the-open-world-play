@@ -68,3 +68,5 @@ GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-s
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-restore-approved-warship-icon.diff"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-mirv-presentation.diff"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-mute-warship-shot.diff"
+GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-boat-audio-lab.diff"
+cp -a "$root/online/sound-preview-update/." "$target/public/sound-preview/"

@@ -1,0 +1,80 @@
+--- a/src/client/audio-lab-fixture.ts
++++ b/src/client/audio-lab-fixture.ts
+@@ -6,7 +6,7 @@
+ import { stockTerrain } from "./arsenal-stock-scenarios";
+ import * as R from "../core/rules";
+ 
+-export type LabScene = "capture" | "shot" | "launch";
++export type LabScene = "capture" | "shot" | "launch" | "boat";
+ 
+ export function makeAudioFixture(world: GameMap, scene: LabScene) {
+   const map=stockTerrain(world);
+@@ -48,6 +48,28 @@
+   if(scene==="capture"){
+     if(front<0)throw new Error("Unusable front");
+     first=[{t:"attack",p:1,tile:front,ratio:.55}];
++  }else if(scene==="boat"){
++    if(shore<0)throw new Error("Unusable coast");
++    let route=false, best=Infinity;
++    for(const target of sim.owners[2].border){
++      if(!map.coastal[target])continue;
++      const body=map.coastBody[target];
++      let source=-1, distance=Infinity;
++      for(const own of sim.owners[1].border){
++        if(!map.coastal[own]||map.coastBody[own]!==body)continue;
++        const d=map.manhattan(own,target);
++        if(d<distance){source=own;distance=d;}
++      }
++      if(source<0)continue;
++      const path=sim.nav.find(sim.nav.waterCellNear(source,body),sim.nav.waterCellNear(target,body));
++      if(!path||path.length<2||path.length>100)continue;
++      const d=(map.x(target)-149)**2+(map.y(target)-134)**2 - path.length*500;
++      if(d>=best)continue;
++      route=true;best=d;
++      focus=map.tile(Math.round((map.x(source)+map.x(target))/2),Math.round((map.y(source)+map.y(target))/2));
++      first=[{t:"boat",p:1,tile:target,ratio:.25}];
++    }
++    if(!route)throw new Error("No demonstration landing route");
+   }else{
+     if(shore<0||sim.spawnTestObject(1,"port",shore,"")==="unavailable")throw new Error("Unusable coast");
+     const coastX=map.x(shore),coastY=map.y(shore);
+--- a/src/client/audio-lab-match.ts
++++ b/src/client/audio-lab-match.ts
+@@ -8,7 +8,7 @@
+   const canvas=h("canvas",{style:"width:100%;height:100%;display:block;position:absolute;inset:0", "aria-label":"The Open World · игровой рендер"});
+   const score=h("div",{style:"position:absolute;top:8px;left:8px;right:8px;pointer-events:none;display:flex;justify-content:space-between;gap:4px"},
+     h("span",{class:"glass",style:"font-size:12px;padding:4px 8px;border-radius:10px"},"The Open World · тестовый матч"),
+-    h("span",{class:"glass",style:"font-size:12px;padding:4px 8px;border-radius:10px"},scene==="capture"?"Захват":scene==="shot"?"Выстрел":"Спуск на воду"));
++    h("span",{class:"glass",style:"font-size:12px;padding:4px 8px;border-radius:10px"},scene==="capture"?"Захват":scene==="shot"?"Выстрел":scene==="boat"?"Десантная лодка":"Спуск на воду"));
+   const status=h("div",{role:"status",style:"position:absolute;bottom:8px;left:8px;font-size:12px;padding:4px 8px;border-radius:10px",class:"glass"},"Загрузка карты…");
+   const frame=h("div",{style:"position:fixed;inset:0;background:#223953"},canvas,score,status);
+   root.append(frame);
+@@ -22,7 +22,7 @@
+     setCamera();window.addEventListener("resize",setCamera);
+     const start=performance.now(), max=scene==="capture"?8000:5900;
+     let lastStep=0, lastSound=-1000, captureSeen=sim.battleCaptureTiles[1]??0, sent=false, shot=false, deployed=false;
+-    const details=scene==="capture"?"Граница · настоящая смена владельца":scene==="shot"?"Фрегат · штатный выстрел":"Порт · спуск военного корабля";
++    const details=scene==="capture"?"Граница · настоящая смена владельца":scene==="shot"?"Фрегат · штатный выстрел":scene==="boat"?"Берег · отправка десантной лодки":"Порт · спуск военного корабля";
+     status.textContent=details;
+     function draw(now:number){
+       const time=now-start, tick=slow&&scene==="capture"?160:100;
+@@ -33,7 +33,7 @@
+         if(scene==="shot"&&!shot&&sim.fx.some(e=>e.k==="shell"&&e.capture===false)){shot=true;message("audio-lab-cue");}
+         sim.fx.length=0;
+       }
+-      if(scene==="launch"&&!deployed&&sim.msgs.some(m=>m.to===1&&m.key==="warship_dispatched")){deployed=true;message("audio-lab-cue");}
++      if((scene==="launch"||scene==="boat")&&!deployed&&sim.msgs.some(m=>m.to===1&&m.key===(scene==="boat"?"boat_sent":"warship_dispatched"))){deployed=true;message("audio-lab-cue");}
+       const count=sim.battleCaptureTiles[1]??0;
+       if(scene==="capture"&&count>captureSeen&&time-lastSound>=(slow?590:145)){captureSeen=count;lastSound=time;message("audio-lab-cue");}
+       r.world.tickMs=tick;
+--- a/src/client/main.ts
++++ b/src/client/main.ts
+@@ -42,7 +42,7 @@
+ 
+ const labParams = new URLSearchParams(location.search);
+ const labScene = labParams.get("audio-lab");
+-if (labScene === "capture" || labScene === "shot" || labScene === "launch") {
++if (labScene === "capture" || labScene === "shot" || labScene === "launch" || labScene === "boat") {
+   const root = document.getElementById("app")!;
+   void import("./audio-lab-match").then(m => m.playAudioLab(root, labScene, labParams.get("tempo") === "slow"));
+ } else {
