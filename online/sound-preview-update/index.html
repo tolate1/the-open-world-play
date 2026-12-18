@@ -2,7 +2,7 @@
 <style>
 :root{color-scheme:dark;font:16px/1.45 "SF Pro Rounded",system-ui,sans-serif;background:#101721;color:#eff4ff}*{box-sizing:border-box}body{max-width:920px;margin:0 auto;padding:24px 16px 48px}h1{margin:.5rem 0}p{color:#c1cada}header{background:#182331f5;z-index:2;border:1px solid #536a83;border-radius:16px;display:flex;align-items:center;gap:12px;padding:8px 12px;flex-wrap:wrap}a{color:#9ed7ff}section{border:1px solid #3c526a;border-radius:16px;margin:16px 0;padding:14px;background:#1a2534}h2{font-size:19px;margin:0 0 8px}article{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid #394b5e;padding:9px 0}article a{font-size:13px}.external-listen{display:inline-flex;align-items:center;min-height:44px;border:1px solid #637ea0;border-radius:10px;background:#263a51;padding:6px 12px;text-decoration:none}.external-listen:focus-visible{outline:2px solid #c1e9ff;outline-offset:2px}button{border:1px solid #637ea0;border-radius:10px;min-height:44px;background:#263a51;color:#fff;padding:6px 12px;font:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid #c1e9ff;outline-offset:2px}small{color:#b4cadf}.status{min-height:1.5rem;color:#c3e7fc;margin:8px 0}fieldset{border:0;padding:0;margin:0 0 8px}label{cursor:pointer}input[type=range]{width:90px;vertical-align:middle}
 
-.layout{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;align-items:start}.screen{position:sticky;top:10px}.screen :is(video,iframe){width:100%;aspect-ratio:16/10;min-height:220px;background:#142b39;border:0;border-radius:10px;display:block}.screen [hidden]{display:none}.screen p{min-height:1.5em;margin:8px 0}.opts,.actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}button[aria-pressed=true]{background:#295244;border-color:#76cbaa}.item-copy b{display:block}.listen-status{display:block;min-height:0}.listen-status:empty{display:none}.actions [data-listen]{min-width:100px}@media(max-width:700px){header{position:sticky;top:env(safe-area-inset-top);gap:8px}.screen{scroll-margin-top:115px}}
+.layout{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;align-items:start}.screen{position:sticky;top:10px}.screen :is(video,iframe){width:100%;aspect-ratio:16/10;min-height:220px;background:#142b39;border:0;border-radius:10px;display:block}.screen [hidden]{display:none}.screen p{min-height:1.5em;margin:8px 0}.distance{margin-top:10px}.distance legend{color:#c1cada;margin-bottom:6px}.distance label{display:inline-flex;gap:5px;align-items:center;border:1px solid #637ea0;border-radius:10px;padding:6px 9px;min-height:40px}.distance label:has(input:checked){background:#295244;border-color:#76cbaa}.distance input{margin:0;accent-color:#78cfaa}.opts,.actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}button[aria-pressed=true]{background:#295244;border-color:#76cbaa}.item-copy b{display:block}.listen-status{display:block;min-height:0}.listen-status:empty{display:none}.actions [data-listen]{min-width:100px}@media(max-width:700px){header{position:sticky;top:env(safe-area-inset-top);gap:8px}.screen{scroll-margin-top:115px}}
 @media(max-width:700px){.layout{display:flex;flex-direction:column;gap:0}.screen{order:-1;position:static;width:100%;margin-bottom:0}main{width:100%}}
 </style><body><a href="../">← К игре</a><h1>Лаборатория звуков</h1><p>Выбранный захват C, металлические варианты спуска лодки и 10 новых взрывов для обычной ядерки. Все десять новых взрывов играют прямо в карточках, не нужно уходить на Pixabay. «Сцена» отдельно открывает пример из The Open World. «Выбрать» сохраняет вариант. На звук в матчах выбор не влияет.</p>
 <header><label>Громкость <input id="volume" type="range" min="0" max="100" value="65"></label><button id="stop" type="button">Стоп</button><button id="copy" type="button">Скопировать выбор</button><small id="status" role="status">Ничего не выбрано</small></header>
@@ -19,7 +19,7 @@ const make=(name,text)=>{const el=document.createElement(name);if(text)el.textCo
 const key='tow.sound-preview.pixabay.v1';
 let choices={capture:'C',impact:'10'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
 choices.capture='C';
-let catalog=[], current, mode, serial=0, ctx, bus, clip, opening, flight, flightTimer, syncStarted, bedNode, bedGain, voices = new Set(), cache=new Map(), activeListen, activeStatus;
+let catalog=[], current, mode, serial=0, ctx, bus, clip, opening, flight, flightTimer, bedNode, bedGain, voices = new Set(), cache=new Map(), activeListen, activeStatus;
 const cueTitle=item=>item.num+' · '+item.name;
 function clearCard(){
  if(activeListen){activeListen.textContent='Слушать';activeListen.setAttribute('aria-label',activeListen.dataset.label);}
@@ -68,7 +68,9 @@ async function listen(item,button,label){
 }
 const IMPACT_START=4.21, IMPACT_DURATION=1.7;
 // V01 decoded waveform: the main transient begins at 4.372 s.
-const LOW_IMPACT_MARK=4.372, LOW_IMPACT_GAIN=.68, LOW_IMPACT_CUT=4.365;
+const LOW_IMPACT_GAIN=.68, LOW_IMPACT_CUT=4.365;
+const distanceText={near:'Ближняя',middle:'Средняя',far:'Дальняя'};
+const selectedDistance=()=>$('input[name=distance]:checked')?.value||'near';
 let bedTrack;
 function getBedTrack(source){
  if(bedTrack)return bedTrack;
@@ -85,21 +87,20 @@ function getBedTrack(source){
  return bedTrack;
 }
 const isSynced=item=>item.group==='impact'&&item.num==='В01';
-function syncImpactPreview(){
- if(syncStarted||!clip||!match.contentWindow)return;
- syncStarted=true;
- const when=ctx.currentTime+.12;
- const out=ctx.getOutputTimestamp?.();
- const marker=out?.performanceTime>0 && out?.contextTime>0
-  ? out.performanceTime+(when+LOW_IMPACT_MARK-out.contextTime)*1000
-  : performance.now()+(when-ctx.currentTime+LOW_IMPACT_MARK+(ctx.outputLatency||ctx.baseLatency||0))*1000;
- const source=ctx.createBufferSource(),gate=ctx.createGain();
+function startSyncedRumble(leadMs){
+ if(bedNode||!clip||!ctx)return;
+ const now=ctx.currentTime;
+ const duration=Math.min(LOW_IMPACT_CUT,Math.max(.24,(Number(leadMs)||700)/1000));
+ const source=ctx.createBufferSource(),gate=ctx.createGain(),low=ctx.createBiquadFilter(),comp=ctx.createDynamicsCompressor();
  source.buffer=getBedTrack(clip);
  source.loop=true;source.loopStart=4.1;source.loopEnd=source.buffer.duration;
- gate.gain.value=LOW_IMPACT_GAIN;source.connect(gate).connect(bus);
- source.onended=()=>{voices.delete(source);source.disconnect();gate.disconnect()};
- voices.add(source);bedNode=source;bedGain=gate;source.start(when,0);
- match.contentWindow.postMessage({kind:'sound-preview-sync',run:String(serial),marker:performance.timeOrigin+marker},location.origin);
+ low.type='lowpass';low.frequency.value=390;low.Q.value=.5;
+ comp.threshold.value=-13;comp.knee.value=10;comp.ratio.value=5;comp.attack.value=.01;comp.release.value=.13;
+ source.connect(low).connect(comp).connect(gate).connect(bus);
+ gate.gain.setValueAtTime(0,now);gate.gain.linearRampToValueAtTime(1.18,now+.04);
+ source.onended=()=>{voices.delete(source);source.disconnect();low.disconnect();comp.disconnect();gate.disconnect()};
+ voices.add(source);bedNode=source;bedGain=gate;
+ source.start(now,Math.max(0,LOW_IMPACT_CUT-duration));
 }
 function playCue(item,buffer){
  const gain=isSynced(item)?LOW_IMPACT_GAIN:(item.gain??1);
@@ -114,16 +115,18 @@ function stockCue(file){
  return cache.get(id);
 }
 function finishSyncedImpact(){
- if(!bedNode||!bedGain)return;
- const now=ctx.currentTime;
- bedGain.gain.setValueAtTime(LOW_IMPACT_GAIN,now);
- bedGain.gain.linearRampToValueAtTime(0,now+.028);
- bedNode.stop(now+.032);
- bedNode=bedGain=undefined;
+ if(bedNode&&bedGain){
+  const now=ctx.currentTime;
+  if(bedGain.gain.cancelAndHoldAtTime)bedGain.gain.cancelAndHoldAtTime(now);
+  else{bedGain.gain.cancelScheduledValues(now);bedGain.gain.setValueAtTime(1.18,now);}
+  bedGain.gain.linearRampToValueAtTime(0,now+.045);
+  bedNode.stop(now+.052);
+  bedNode=bedGain=undefined;
+ }
  speak(clip,LOW_IMPACT_CUT,undefined,LOW_IMPACT_GAIN);
 }
 function silence(){
- clearTimeout(flightTimer);opening=flight=undefined;syncStarted=false;bedNode=bedGain=undefined;
+ clearTimeout(flightTimer);opening=flight=undefined;bedNode=bedGain=undefined;
  for(const n of voices){try{n.stop()}catch{}}
  voices.clear();
  if(!match.hidden || match.hasAttribute('src')){
@@ -146,7 +149,8 @@ async function play(item,reveal=false){
   target.searchParams.set('audio-lab',item.group);
   target.searchParams.set('tempo',$('input[name=tempo]:checked').value);
   target.searchParams.set('run',String(request));
-  target.searchParams.set('lab-v','8');
+  target.searchParams.set('lab-v','9');
+  if(item.group==='impact')target.searchParams.set('distance',selectedDistance());
   if(isSynced(item))target.searchParams.set('sync-preview','1');
   match.hidden=false;match.src=target.href;
  }catch{if(request===serial)playing.textContent='Не удалось загрузить звук. Можно открыть источник.';}
@@ -155,14 +159,17 @@ addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==match.contentWindow||mode!=='scene'||!current||e.data?.scene!==current.group||String(e.data?.run)!==String(serial))return;
  const label=current.num+' · '+current.name;
  if(e.data.kind==='audio-lab-ready'){
-  playing.textContent=label+(isSynced(current)?' · нарастает гул':' · настоящий тестовый матч');
-  if(isSynced(current))syncImpactPreview();
+  const here=distanceText[e.data.distance];
+  playing.textContent=label+(here?' · '+here+' дистанция':' · настоящий тестовый матч');
  }
  if(e.data.kind==='audio-lab-ended')playing.textContent=label+' · сцена завершена';
- if(e.data.kind==='audio-lab-error')playing.textContent='Не удалось загрузить карту тестового матча.';
- if(e.data.kind==='audio-lab-hatch'&&opening&&flight){
-  const req=serial;speak(opening,0,undefined,.32);
-  flightTimer=setTimeout(()=>{if(req===serial&&flight)speak(flight,0,undefined,.372)},230);
+ if(e.data.kind==='audio-lab-error'){silence();mode=current=undefined;playing.textContent='Не удалось загрузить сцену.';}
+ if(e.data.kind==='audio-lab-hatch'){
+  const synced=isSynced(current);
+  if(synced){startSyncedRumble(e.data.leadMs);playing.textContent=label+' · полёт, нарастает гул';}
+  if(opening)speak(opening,0,undefined,.32);
+  const req=serial;
+  flightTimer=setTimeout(()=>{if(req===serial&&flight)speak(flight,0,undefined,synced?.24:.372)},230);
  }
  if(e.data.kind==='audio-lab-cue'&&clip&&ctx&&bus){
   playing.dataset.cues=String(Number(playing.dataset.cues||0)+1);
@@ -181,7 +188,18 @@ function paint(){
 function render(){
  for(const [g,title] of Object.entries(sections)){
   const section=make('section');section.append(make('h2',title));
-  if(g==='impact')section.append(make('p','Сверху текущий звук игры. «Сцена» показывает открытие шахты, полёт и взрыв. У В01 гул начинается заранее, а основной удар совпадает со вспышкой. Без MIRV.'));
+  if(g==='impact'){
+   section.append(make('p','Выбери дистанцию, затем нажми «Сцена». У В01 гул начинается во время полёта: чем ближе, тем короче подводка. Удар совпадает со вспышкой. Без MIRV.'));
+   const field=make('fieldset');field.className='distance';
+   field.append(make('legend','Дистанция запуска'));
+   const options=make('div');options.className='opts';
+   for(const [key,name] of Object.entries(distanceText)){
+    const label=make('label'), input=make('input');input.type='radio';input.name='distance';input.value=key;input.checked=key==='near';
+    input.onchange=()=>{if(mode==='scene'&&current?.group==='impact')void play(current,true);};
+    label.append(input,document.createTextNode(name));options.append(label);
+   }
+   field.append(options);section.append(field);
+  }
   if(g==='shot')section.append(make('p','Выстрел корабля в матчах сейчас беззвучный. Здесь остались прежние звуки для сравнения.'));
   for(const item of catalog.filter(i=>i.group===g)){
    const row=make('article'), copy=make('div');copy.className='item-copy';copy.append(make('b',item.num+' · '+item.name));

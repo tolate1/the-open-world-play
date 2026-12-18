@@ -36,7 +36,7 @@ index ddc39bb..212efa2 100644
      first=[{t:"attack",p:1,tile:front,ratio:.55}];
    }else if(scene==="boat"){
 diff --git a/src/client/audio-lab-match.ts b/src/client/audio-lab-match.ts
-index 4708e03..f388c3e 100644
+index 4708e03..7fe7151 100644
 --- a/src/client/audio-lab-match.ts
 +++ b/src/client/audio-lab-match.ts
 @@ -1,6 +1,8 @@
@@ -48,7 +48,7 @@ index 4708e03..f388c3e 100644
  import { makeAudioFixture, type LabScene } from "./audio-lab-fixture";
  import { h } from "./ui";
  export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolean) {
-@@ -8,14 +10,86 @@ export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolea
+@@ -8,14 +10,81 @@ export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolea
    const canvas=h("canvas",{style:"width:100%;height:100%;display:block;position:absolute;inset:0", "aria-label":"The Open World · игровой рендер"});
    const score=h("div",{style:"position:absolute;top:8px;left:8px;right:8px;pointer-events:none;display:flex;justify-content:space-between;gap:4px"},
      h("span",{class:"glass",style:"font-size:12px;padding:4px 8px;border-radius:10px"},"The Open World · тестовый матч"),
@@ -58,7 +58,8 @@ index 4708e03..f388c3e 100644
    const frame=h("div",{style:"position:fixed;inset:0;background:#223953"},canvas,score,status);
    root.append(frame);
    const run=new URLSearchParams(location.search).get("run");
-   function message(kind:string){if(parent!==window)parent.postMessage({kind,scene,run},location.origin);}
+-  function message(kind:string){if(parent!==window)parent.postMessage({kind,scene,run},location.origin);}
++  function message(kind:string, extra:Record<string,unknown>={}){if(parent!==window)parent.postMessage({kind,scene,run,...extra},location.origin);}
    try{
 -    const {sim,focus,first}=makeAudioFixture(await loadMap("world"),scene);
 +    const world=await loadMap("world");
@@ -66,67 +67,62 @@ index 4708e03..f388c3e 100644
 +      // Reuse the existing, isolated Arsenal gameplay vignette. Only listen
 +      // for presentation events; no changes to game rules or real matches.
 +      const map=stockTerrain(world);
-+      const replay=stockScene(map,"n"+N_ATOM,["Вы","Соперник"]);
++      const params=new URLSearchParams(location.search);
++      const pick=params.get("distance");
++      const distance=pick==="middle"||pick==="far"?pick:"near";
++      const replay=stockScene(map,"n"+N_ATOM,["Вы","Соперник"],distance);
++      // Read the cue spacing from a throwaway playback of this fictional
++      // vignette, then time the sound to the rendered events of the real preview.
++      let leadMs=0;
++      if(params.has("sync-preview")){
++        const audioProbe=stockScene(map,"n"+N_ATOM,["Вы","Соперник"],distance);
++        audioProbe.arm();audioProbe.confirm(audioProbe.tile);
++        for(let i=1;i<=150;i++){
++          if(audioProbe.advance().some(e=>e.k==="nuke")){leadMs=100*i;break;}
++        }
++      }
 +      const r=new Renderer(canvas,replay.sim,"earth",0,2,true);
 +      r.world.reduceMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
 +      r.world.tickMs=100;
 +      const xs=replay.frameTiles.map(t=>map.x(t)),ys=replay.frameTiles.map(t=>map.y(t));
 +      const dx=Math.max(...xs)-Math.min(...xs),dy=Math.max(...ys)-Math.min(...ys);
 +      const focus=map.tile(Math.round((Math.min(...xs)+Math.max(...xs))/2),Math.round((Math.min(...ys)+Math.max(...ys))/2));
-+      const resize=()=>{r.resize();r.centerOn(focus,Math.min(5.2,r.vw/(dx+36),r.vh/(dy+92)));};
++      const resize=()=>{r.resize();r.centerOn(focus,Math.min(5.2,r.vw/(dx+72),r.vh/(dy+92)));};
 +      resize();window.addEventListener("resize",resize);
 +      status.textContent="Шахта готова";
 +      const start=performance.now();
-+      const sync=new URLSearchParams(location.search).has("sync-preview");
 +      let began=false, impactAt=-1, nextTick=start+850, opened=false;
-+      let marker=0;
-+      let pendingVisual:ReturnType<typeof replay.advance>|undefined;
-+      function setMarker(e:MessageEvent){
-+        if(!sync||marker||e.origin!==location.origin||e.source!==parent||
-+          e.data?.kind!=="sound-preview-sync"||e.data.run!==run||typeof e.data.marker!=="number")return;
-+        const t=e.data.marker-performance.timeOrigin;
-+        if(t<performance.now()+250||t>performance.now()+7000)return;
-+        marker=t;nextTick=marker-660;
-+        status.textContent="Нарастает гул";
-+      }
-+      if(sync)window.addEventListener("message",setMarker);
-+      message("audio-lab-ready");
++      message("audio-lab-ready",{distance,leadMs,demoSeparation:Math.round(Math.hypot(dx,dy))});
 +      function playback(now:number){
-+        if(!began&&(sync ? marker>0&&now>=marker-760 : now-start>=750)){
-+          began=true;
++        if(!began&&now-start>=750){
++          began=true;nextTick=now+100;
 +          if(!replay.arm()||!replay.confirm(replay.tile)){
 +            status.textContent="Не удалось запустить игровую сцену.";
 +            message("audio-lab-error");return;
 +          }
 +        }
-+        let impactFrame=false;
-+        if(pendingVisual&&now>=marker){
-+          r.addFx(pendingVisual);pendingVisual=undefined;
-+          impactAt=now;impactFrame=true;status.textContent="Взрыв";
-+        }
-+        if(began&&impactAt<0&&!pendingVisual){
++        let impactFrame=false,hatchFrame=false;
++        if(began&&impactAt<0){
 +          const events=replay.sim.fx.splice(0);
-+          if(sync){
-+            for(let i=0;i<6&&now>=nextTick&&!events.some(e=>e.k==="nuke");i++){
-+              nextTick+=100;events.push(...replay.advance());
-+            }
-+          }else if(now>=nextTick){nextTick=now+100;events.push(...replay.advance());}
-+          const impact=events.some(e=>e.k==="nuke");
-+          if(impact&&sync&&now<marker)pendingVisual=events;
-+          else if(events.length)r.addFx(events);
++          // Fixed display steps prevent slow frames from stretching the audio
++          // cue interval unnecessarily. The visible impact is still the authority.
++          for(let i=0;i<6&&now>=nextTick&&!events.some(e=>e.k==="nuke");i++){
++            nextTick+=100;events.push(...replay.advance());
++          }
++          if(events.length)r.addFx(events);
 +          if(!opened&&events.some(e=>e.k==="launch"&&e.silo)){
-+            opened=true;status.textContent="Шахта открывается";message("audio-lab-hatch");
++            opened=true;hatchFrame=true;status.textContent="Шахта открывается";
 +            window.setTimeout(()=>{if(impactAt<0)status.textContent="Ракета в полёте";},230);
 +          }
-+          if(impact&&!pendingVisual){
++          if(events.some(e=>e.k==="nuke")){
 +            impactAt=now;impactFrame=true;status.textContent="Взрыв";
 +          }
 +        }
-+        if(!pendingVisual)r.frame(true,false,false);
++        r.frame(true,false,false);
++        if(hatchFrame)message("audio-lab-hatch",{leadMs});
 +        if(impactFrame)message("audio-lab-cue");
 +        if((impactAt>=0&&now-impactAt>=6000)||now-start>28000){
 +          window.removeEventListener("resize",resize);
-+          window.removeEventListener("message",setMarker);
 +          if(impactAt<0){status.textContent="Не удалось завершить игровую сцену.";message("audio-lab-error");}
 +          else{status.textContent="Сцена завершена";message("audio-lab-ended");}
 +        }else requestAnimationFrame(playback);
@@ -137,3 +133,31 @@ index 4708e03..f388c3e 100644
      const r=new Renderer(canvas,sim,"earth",1,1.5);
      r.world.reduceMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
      const setCamera=()=>{r.resize();r.centerOn(focus, Math.max(2.15,Math.min(4.6,r.vw/(scene==="capture"?92:112))));};
+diff --git a/src/client/arsenal-stock-scenarios.ts b/src/client/arsenal-stock-scenarios.ts
+index f52774c..52d4582 100644
+--- a/src/client/arsenal-stock-scenarios.ts
++++ b/src/client/arsenal-stock-scenarios.ts
+@@ -39,7 +39,7 @@ function nearest(pool: ArrayLike<number>, map: GameMap, x: number, y: number, fi
+ }
+ 
+ /** Isolated match using the normal game engine. Outcomes come from simulation state, never a timer alone. */
+-export function stockScene(map: GameMap, id: string, names: [string, string]) {
++export function stockScene(map: GameMap, id: string, names: [string, string], audition?: "near" | "middle" | "far") {
+   const build = STOCK_BUILDS.find(key => key === id);
+   const strike = /^n\d+$/.test(id) ? Number(id.slice(1)) : undefined;
+   if (!build && (strike === undefined || !R.isPlayableStrike(strike))) throw new Error("Unsupported Arsenal tutorial " + id);
+@@ -122,8 +122,12 @@ export function stockScene(map: GameMap, id: string, names: [string, string]) {
+     target = placement(PLAYER, build, 109, 52);
+     enemy = fixture(RIVAL, "factory", 159, 57);
+   } else {
+-    supporting = fixture(PLAYER, strike === R.N_METEOR ? "meteor" : "silo", 112, 50);
+-    enemy = fixture(RIVAL, strike === R.N_PULSE ? "factory" : "city", 150, 51);
++    // The audio lab can frame three fictional vignettes. Ordinary game and Arsenal
++    // callers omit this option; the original map, assets and logic stay intact.
++    const layout = strike === R.N_ATOM && audition === "far" ? [15, 215]
++      : strike === R.N_ATOM && audition === "middle" ? [64, 177] : [112, 150];
++    supporting = fixture(PLAYER, strike === R.N_METEOR ? "meteor" : "silo", layout[0], 50);
++    enemy = fixture(RIVAL, strike === R.N_PULSE ? "factory" : "city", layout[1], 51);
+     target = enemy.tile;
+   }
+   sim.tick = Math.max(0, ...sim.structures.map(s => s.activeTick + 1));
