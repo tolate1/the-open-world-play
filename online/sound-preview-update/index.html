@@ -4,10 +4,11 @@
 
 .layout{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;align-items:start}.screen{position:sticky;top:10px}.screen :is(video,iframe){width:100%;aspect-ratio:16/10;min-height:220px;background:#142b39;border:0;border-radius:10px;display:block}.screen [hidden]{display:none}.screen p{min-height:1.5em;margin:8px 0}.distance{margin-top:10px}.distance legend{color:#c1cada;margin-bottom:6px}.distance label{display:inline-flex;gap:5px;align-items:center;border:1px solid #637ea0;border-radius:10px;padding:6px 9px;min-height:40px}.distance label:has(input:checked){background:#295244;border-color:#76cbaa}.distance input{margin:0;accent-color:#78cfaa}.opts,.actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}button[aria-pressed=true]{background:#295244;border-color:#76cbaa}.item-copy b{display:block}.listen-status{display:block;min-height:0}.listen-status:empty{display:none}.actions [data-listen]{min-width:100px}@media(max-width:700px){header{position:sticky;top:env(safe-area-inset-top);gap:8px}.screen{scroll-margin-top:115px}}
 @media(max-width:700px){.layout{display:flex;flex-direction:column;gap:0}.screen{order:-1;position:static;width:100%;margin-bottom:0}main{width:100%}}
+.view-cut{overflow:hidden;border-radius:10px}.view-cut iframe{border-radius:0}
 </style><body><a href="../">← К игре</a><h1>Лаборатория звуков</h1><p>Выбранный захват C, металлические варианты спуска лодки и 10 новых взрывов для обычной ядерки. Все десять новых взрывов играют прямо в карточках, не нужно уходить на Pixabay. «Сцена» отдельно открывает пример из The Open World. «Выбрать» сохраняет вариант. На звук в матчах выбор не влияет.</p>
 <header><label>Громкость <input id="volume" type="range" min="0" max="100" value="65"></label><button id="stop" type="button">Стоп</button><button id="copy" type="button">Скопировать выбор</button><small id="status" role="status">Ничего не выбрано</small></header>
 <div class="layout"><main id="groups"></main><section class="screen" aria-label="Прослушивание в сцене">
-<h2>В игре</h2><iframe id="match" title="Тестовый матч The Open World" hidden></iframe>
+<h2>В игре</h2><div class="view-cut"><iframe id="match" title="Тестовый матч The Open World" hidden></iframe></div>
 <p id="playing" role="status">Нажми «Сцена» рядом с вариантом.</p>
 <div class="opts" id="tempo"><small>Темп захвата:</small><label><input type="radio" name="tempo" value="slow" checked> Медленный</label><label><input type="radio" name="tempo" value="fast"> Быстрый</label></div>
 </section></div><footer><small>Записи не синтезированы. <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">Новые записи: CC0</a>. <a href="https://pixabay.com/service/license-summary/" target="_blank" rel="noopener noreferrer">Лицензия Pixabay</a>.</small></footer>
@@ -17,10 +18,42 @@ let match=$('#match');
 const sections={capture:'Захват территории',impact:'Взрыв обычной ядерки',boat:'Спуск десантной лодки',launch:'Спуск военного корабля',shot:'Архив · выстрел корабля'};
 const make=(name,text)=>{const el=document.createElement(name);if(text)el.textContent=text;return el};
 const key='tow.sound-preview.pixabay.v1';
-let choices={capture:'C',impact:'10'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
+let choices={capture:'C',impact:'В01'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
 choices.capture='C';
-let catalog=[], current, mode, serial=0, ctx, bus, clip, opening, flight, flightTimer, bedNode, bedGain, voices = new Set(), cache=new Map(), activeListen, activeStatus;
+let catalog=[], current, mode, serial=0, ctx, bus, clip, softHit, opening, flight, flightTimer, bedNode, bedGain, voices = new Set(), cache=new Map(), activeListen, activeStatus;
 const cueTitle=item=>item.num+' · '+item.name;
+const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let shakeNode, shakeFilter, shakeFrame=0, shakeSamples, shakeLevel=0;
+function resetShake(){
+ cancelAnimationFrame(shakeFrame);shakeFrame=0;shakeLevel=0;match.style.transform='';
+}
+function watchShake(gate){
+ if(reduceMotion.matches)return;
+ if(!shakeNode){
+   shakeNode=ctx.createAnalyser();shakeNode.fftSize=1024;
+   shakeSamples=new Float32Array(shakeNode.fftSize);
+   shakeFilter=ctx.createBiquadFilter();shakeFilter.type='lowpass';shakeFilter.frequency.value=135;
+   const zero=ctx.createGain();zero.gain.value=0;
+   shakeFilter.connect(shakeNode).connect(zero).connect(ctx.destination);
+ }
+ gate.connect(shakeFilter);
+ if(shakeFrame)return;
+ function step(now){
+   if(mode!=='scene'||!current||!isSynced(current)||reduceMotion.matches){resetShake();return;}
+   shakeNode.getFloatTimeDomainData(shakeSamples);
+   let sum=0;for(const x of shakeSamples)sum+=x*x;
+   const level=Math.min(1,Math.sqrt(sum/shakeSamples.length)*5.8)*Math.sqrt(Number(volume.value)/100);
+   shakeLevel=level>shakeLevel?level:shakeLevel*.78+level*.22;
+   if(shakeLevel<.015)match.style.transform='';
+   else{
+     const x=shakeLevel*(Math.sin(now*.043)*4.8+Math.sin(now*.083)*1.5);
+     const y=shakeLevel*(Math.cos(now*.053)*3.9+Math.cos(now*.089)*1.2);
+     match.style.transform='translate('+x.toFixed(2)+'px,'+y.toFixed(2)+'px) scale(1.035)';
+   }
+   shakeFrame=requestAnimationFrame(step);
+ }
+ shakeFrame=requestAnimationFrame(step);
+}
 function clearCard(){
  if(activeListen){activeListen.textContent='Слушать';activeListen.setAttribute('aria-label',activeListen.dataset.label);}
  if(activeStatus)activeStatus.textContent='';
@@ -41,9 +74,25 @@ function loadCue(item){
  }
  return cache.get(item.num);
 }
-function speak(buffer,offset=0,duration,gain=1,when=0){
+function loadSoftHit(){return loadCue({num:'b01-soft-hit',cue:'cues/impact-b01-soft.ogg'});}
+let combinedB01;
+function previewB01(bed,hit){
+ if(combinedB01)return combinedB01;
+ const cut=Math.round(LOW_IMPACT_CUT*bed.sampleRate);
+ const count=Math.max(bed.numberOfChannels,hit.numberOfChannels);
+ combinedB01=ctx.createBuffer(count,cut+hit.length,bed.sampleRate);
+ for(let ch=0;ch<count;ch++){
+   const out=combinedB01.getChannelData(ch);
+   out.set(bed.getChannelData(Math.min(ch,bed.numberOfChannels-1)).subarray(0,cut));
+   out.set(hit.getChannelData(Math.min(ch,hit.numberOfChannels-1)),cut);
+   for(let i=0;i<240&&i<cut;i++)out[cut-1-i]*=i/240;
+ }
+ return combinedB01;
+}
+function speak(buffer,offset=0,duration,gain=1,when=0,shake=false){
  const n=ctx.createBufferSource();n.buffer=buffer;voices.add(n);
  const gate=ctx.createGain();gate.gain.value=gain;n.connect(gate).connect(bus);
+ if(shake)watchShake(gate);
  if(duration!==undefined){
   gate.gain.setValueAtTime(gain,ctx.currentTime);
   gate.gain.setValueAtTime(gain,ctx.currentTime+duration-.15);
@@ -59,7 +108,8 @@ async function listen(item,button,label){
  activeListen=button;activeStatus=label;label.textContent='Загрузка…';button.textContent='Стоп';button.setAttribute('aria-label','Остановить '+cueTitle(item));
  try{
   await audio();
-  const buffer=await loadCue(item);
+   const original=await loadCue(item);
+  const buffer=isSynced(item)?previewB01(original,await loadSoftHit()):original;
   if(request!==serial)return;
   label.textContent='Играет';
   const n=playCue(item,buffer);
@@ -96,7 +146,7 @@ function startSyncedRumble(leadMs){
  source.loop=true;source.loopStart=4.1;source.loopEnd=source.buffer.duration;
  low.type='lowpass';low.frequency.value=390;low.Q.value=.5;
  comp.threshold.value=-13;comp.knee.value=10;comp.ratio.value=5;comp.attack.value=.01;comp.release.value=.13;
- source.connect(low).connect(comp).connect(gate).connect(bus);
+ source.connect(low).connect(comp).connect(gate).connect(bus);watchShake(gate);
  gate.gain.setValueAtTime(0,now);gate.gain.linearRampToValueAtTime(1.18,now+.04);
  source.onended=()=>{voices.delete(source);source.disconnect();low.disconnect();comp.disconnect();gate.disconnect()};
  voices.add(source);bedNode=source;bedGain=gate;
@@ -123,10 +173,10 @@ function finishSyncedImpact(){
   bedNode.stop(now+.052);
   bedNode=bedGain=undefined;
  }
- speak(clip,LOW_IMPACT_CUT,undefined,LOW_IMPACT_GAIN);
+  if(softHit)speak(softHit,0,undefined,LOW_IMPACT_GAIN,0,true);
 }
 function silence(){
- clearTimeout(flightTimer);opening=flight=undefined;bedNode=bedGain=undefined;
+ resetShake();clearTimeout(flightTimer);opening=flight=softHit=undefined;bedNode=bedGain=undefined;
  for(const n of voices){try{n.stop()}catch{}}
  voices.clear();
  if(!match.hidden || match.hasAttribute('src')){
@@ -142,9 +192,9 @@ async function play(item,reveal=false){
  playing.textContent=item.num+' · '+item.name+' · загрузка сцены…';
  try{
   await audio();
-  const [buffer,hatchSfx,flightSfx]=await Promise.all([loadCue(item),...(item.group==='impact'?[stockCue('hatch'),stockCue('launch')]:[])]);
+  const [buffer,hatchSfx,flightSfx,hitSfx]=await Promise.all([loadCue(item),...(item.group==='impact'?[stockCue('hatch'),stockCue('launch'),isSynced(item)?loadSoftHit():undefined]:[])]);
   if(request!==serial)return;
-  clip=buffer;opening=hatchSfx;flight=flightSfx;
+  clip=buffer;opening=hatchSfx;flight=flightSfx;softHit=hitSfx;
   const target=new URL('match.html',location.href);
   target.searchParams.set('audio-lab',item.group);
   target.searchParams.set('tempo',$('input[name=tempo]:checked').value);
@@ -162,7 +212,7 @@ addEventListener('message',e=>{
   const here=distanceText[e.data.distance];
   playing.textContent=label+(here?' · '+here+' дистанция':' · настоящий тестовый матч');
  }
- if(e.data.kind==='audio-lab-ended')playing.textContent=label+' · сцена завершена';
+ if(e.data.kind==='audio-lab-ended'){resetShake();playing.textContent=label+' · сцена завершена';}
  if(e.data.kind==='audio-lab-error'){silence();mode=current=undefined;playing.textContent='Не удалось загрузить сцену.';}
  if(e.data.kind==='audio-lab-hatch'){
   const synced=isSynced(current);
@@ -189,7 +239,7 @@ function render(){
  for(const [g,title] of Object.entries(sections)){
   const section=make('section');section.append(make('h2',title));
   if(g==='impact'){
-   section.append(make('p','Выбери дистанцию, затем нажми «Сцена». У В01 гул начинается во время полёта: чем ближе, тем короче подводка. Удар совпадает со вспышкой. Без MIRV.'));
+   section.append(make('p','Выбери дистанцию, затем нажми «Сцена». У В01 гул начинается во время полёта: чем ближе, тем короче подводка. Камера реагирует на бас; мягкий удар совпадает со вспышкой. Без MIRV.'));
    const field=make('fieldset');field.className='distance';
    field.append(make('legend','Дистанция запуска'));
    const options=make('div');options.className='opts';
