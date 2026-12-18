@@ -1325,11 +1325,11 @@ B{qO()
 literal 0
 HcmV?d00001
 
-diff --git a/public/sound-preview/catalog.json b/public/sound-preview/catalog.json
+diff --git a/public/sound-preview/catalog-live-v1.json b/public/sound-preview/catalog-live-v1.json
 new file mode 100644
 index 0000000..e846735
 --- /dev/null
-+++ b/public/sound-preview/catalog.json
++++ b/public/sound-preview/catalog-live-v1.json
 @@ -0,0 +1,122 @@
 +[
 +  {
@@ -7823,7 +7823,7 @@ index 0000000..5126511
 +$('#tempo').onchange=()=>{if(current?.group==='capture')void play(current)};
 +document.addEventListener('visibilitychange',()=>{if(document.hidden&&current)stop()});
 +video.onended=()=>{if(current)playing.textContent=current.num+' · '+current.name+' · завершено'};
-+try{const res=await fetch('catalog.json');if(!res.ok)throw Error();catalog=await res.json();render();}catch{root.textContent='Каталог не загрузился. Обнови страницу.'}
++try{const res=await fetch('catalog-live-v1.json');if(!res.ok)throw Error();catalog=await res.json();render();}catch{root.textContent='Каталог не загрузился. Обнови страницу.'}
 +</script></body></html>
 diff --git a/public/tow-vfx/carrier-roll.webp b/public/tow-vfx/carrier-roll.webp
 new file mode 100644
