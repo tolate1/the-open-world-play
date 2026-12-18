@@ -783,3 +783,148 @@ index a80efc7..d020dcd 100644
          if(impactFrame)message("audio-lab-cue");
          if((impactAt>=0&&now-impactAt>=6000)||now-start>28000){
            window.removeEventListener("resize",resize);
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -33,7 +33,7 @@
+ }
+ 
+ interface Burst {
+-  kind: "tesla" | "meteor" | "finish" | "nuke" | "interceptor" | "shock" | "flashring" | "split" | "country-burst" | "tracer" | "naval-tracer" | "naval-splash" | "beam" | "orbital_beam" | "dome_break" | "signal" | "loss" | "gain" | "eruption" | "rift";
++  kind: "tesla" | "meteor" | "finish" | "land-impact" | "water-impact" | "nuke" | "interceptor" | "shock" | "flashring" | "split" | "country-burst" | "tracer" | "naval-tracer" | "naval-splash" | "beam" | "orbital_beam" | "dome_break" | "signal" | "loss" | "gain" | "eruption" | "rift";
+   x: number;
+   y: number;
+   r: number;
+@@ -214,6 +214,14 @@
+         const y = sim.map.y(f.tile) + 0.5;
+         const slot = f.nk === R.N_ATOM ? "atom" : f.nk === R.N_HYDROGEN ? "hydrogen" : f.nk === R.N_WARHEAD ? "mirv" : undefined;
+         const finish = !slot || f.owner === undefined ? undefined : finishFor(slot, sim.owners[f.owner].loadout?.[slot]);
++        const ordinary = f.nk === R.N_ATOM || f.nk === R.N_HYDROGEN;
++        if (ordinary && !f.artilleryImpact) {
++          const water=!sim.map.land[f.tile] || !!sim.flooded[f.tile];
++          if (water || !finish) {
++            this.bursts.push({kind:water?"water-impact":"land-impact",x,y,r:f.r,t0:now,dur:water?2200:2950});
++            break;
++          }
++        }
+         if (finish) {
+           this.bursts.push({ kind: "finish", x, y, r: f.r, finish, t0: now, dur: 1250 });
+           break;
+@@ -1931,6 +1939,9 @@
+           ctx.stroke();
+         }
+         ctx.restore();
++      } else if (b.kind === "water-impact" || b.kind === "land-impact") {
++        keep.push(b);
++        this.drawOrdinaryImpact(ctx,sx,sy,b.r*v.scale,k,b.kind==="water-impact");
+       } else if (b.kind === "nuke") {
+         keep.push(b);
+         const r = b.r * v.scale;
+@@ -2093,6 +2104,52 @@
+     this.bursts = keep;
+   }
+ 
++  private drawOrdinaryImpact(ctx: CanvasRenderingContext2D,x:number,y:number,r:number,k:number,water:boolean): void {
++    const ease=(t:number)=>1-(1-Math.max(0,Math.min(1,t)))**2;
++    const rise=ease(k*2), decay=1-k;
++    // Screen-space composition only. Shore types use the same event and game rules.
++    ctx.save();ctx.translate(x,y);
++    const pulse=Math.max(0,1-k*4.8);
++    if(pulse>0){
++      const size=r*(.19+.45*ease(k*7));
++      ctx.globalCompositeOperation="lighter";
++      ctx.globalAlpha=pulse*(water?.72:.92);
++      ctx.drawImage(water?FX.blue():FX.fireHot(),-size,-size,size*2,size*2);
++      ctx.globalCompositeOperation="source-over";
++    }
++    for(let i=0;i<3;i++){
++      const time=k-i*.095;if(time<=0)continue;
++      const travel=ease(time*.88), wave=r*(.1+travel*(water?1.38:1.04));
++      ctx.globalAlpha=(1-travel)**1.68*(water?.86:.33)*(1-i*.17);
++      ctx.beginPath();ctx.ellipse(0,0,wave,wave*(water?.78:.87),0,0,TAU);
++      ctx.lineWidth=Math.max(.85,Math.min(5,r*.025))*(1-i*.14);
++      ctx.strokeStyle=water?(i===0?"#def8ff":"#80d6fc"):"#e1ad76";ctx.stroke();
++    }
++    const nodes=water?12:15;
++    for(let i=0;i<nodes;i++){
++      const phase=i*2.399963,drift=.23+.47*(i%5)/4;
++      const spread=r*drift*rise;
++      const px=Math.cos(phase)*spread,py=Math.sin(phase)*spread*.69;
++      const height=r*(water?(i%4)*.085:.24+(i%5)*.11)*Math.sin(Math.PI*Math.min(1,k*(water?1.23:.82)));
++      const size=r*(water?.10:.135)*(1+rise*.85+(i%3)*.14);
++      ctx.globalAlpha=Math.min(.73,(water?.75:.62)*decay**(water?1.65:1.1))*ease(k*18);
++      ctx.drawImage(water?FX.foam():(i%4===0?FX.smokeLight():FX.smoke()),px-size,py-height-size,size*2,size*2);
++    }
++    if(!this.reduceMotion && k<.78){
++      const speed=k/.78,fall=4*speed*(1-speed);
++      for(let i=0;i<(water?44:23);i++){
++        const a=i*2.399963, q=.25+((i*71)%97)/97*(water?.92:.69);
++        const dx=r*Math.cos(a)*q*ease(speed),dy=r*Math.sin(a)*q*ease(speed)*.73;
++        const arc=r*fall*(.11+((i*37)%95)/95*(water?.66:.43));
++        ctx.globalAlpha=(1-speed)*(.4+(i%5)*.11);
++        ctx.strokeStyle=water?(i%3?"#d1f6fc":"#80d6fc"):(i%3?"#ffbb72":"#624e43");
++        ctx.lineWidth=Math.max(.9,Math.min(3.2,r*.017));
++        ctx.beginPath();ctx.moveTo(dx,dy-arc);ctx.lineTo(dx*(water?.95:.97),dy-arc+(water?1.6:1));ctx.stroke();
++      }
++    }
++    ctx.restore();
++  }
++
+   /** Shell tracers in flight (drawn from bursts scheduled by "shell"). */
+   drawFlash(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+     if (this.flash <= 0.01) return;
+--- a/src/client/audio-lab-match.ts
++++ b/src/client/audio-lab-match.ts
+@@ -25,12 +25,13 @@
+       const params=new URLSearchParams(location.search);
+       const pick=params.get("distance");
+       const distance=pick==="middle"||pick==="far"?pick:"near";
+-      const replay=stockScene(map,"n"+N_ATOM,["Вы","Соперник"],distance);
++      const surface=params.get("impact-surface")==="water"?"water":undefined;
++      const replay=stockScene(map,"n"+N_ATOM,["Вы","Соперник"],distance,surface);
+       // Read the cue spacing from a throwaway playback of this fictional
+       // vignette, then time the sound to the rendered events of the real preview.
+       let leadMs=0;
+       if(params.has("sync-preview")){
+-        const audioProbe=stockScene(map,"n"+N_ATOM,["Вы","Соперник"],distance);
++        const audioProbe=stockScene(map,"n"+N_ATOM,["Вы","Соперник"],distance,surface);
+         audioProbe.arm();audioProbe.confirm(audioProbe.tile);
+         for(let i=1;i<=150;i++){
+           if(audioProbe.advance().some(e=>e.k==="nuke")){leadMs=100*i;break;}
+@@ -83,12 +84,12 @@
+             window.setTimeout(()=>{if(impactAt<0)status.textContent="Ракета в полёте";},230);
+           }
+           if(events.some(e=>e.k==="nuke")){
+-            impactAt=now;impactFrame=true;status.textContent="Взрыв";
++            impactAt=now;impactFrame=true;status.textContent=surface==="water"?"Удар по воде":"Удар по суше";
+           }
+         }
+         r.frame(true,false,false);
+         if(hatchFrame)message("audio-lab-hatch",{leadMs,cameraGain});
+-        if(impactFrame)message("audio-lab-cue");
++        if(impactFrame)message("audio-lab-cue",{surface:surface??"land"});
+         if((impactAt>=0&&now-impactAt>=6000)||now-start>28000){
+           window.removeEventListener("resize",resize);
+           if(impactAt<0){status.textContent="Не удалось завершить игровую сцену.";message("audio-lab-error");}
+--- a/src/client/arsenal-stock-scenarios.ts
++++ b/src/client/arsenal-stock-scenarios.ts
+@@ -39,7 +39,7 @@
+ }
+ 
+ /** Isolated match using the normal game engine. Outcomes come from simulation state, never a timer alone. */
+-export function stockScene(map: GameMap, id: string, names: [string, string], audition?: "near" | "middle" | "far") {
++export function stockScene(map: GameMap, id: string, names: [string, string], audition?: "near" | "middle" | "far", surface?: "water") {
+   const build = STOCK_BUILDS.find(key => key === id);
+   const strike = /^n\d+$/.test(id) ? Number(id.slice(1)) : undefined;
+   if (!build && (strike === undefined || !R.isPlayableStrike(strike))) throw new Error("Unsupported Arsenal tutorial " + id);
+@@ -129,6 +129,11 @@
+     supporting = fixture(PLAYER, strike === R.N_METEOR ? "meteor" : "silo", layout[0], 50);
+     enemy = fixture(RIVAL, strike === R.N_PULSE ? "factory" : "city", layout[1], 51);
+     target = enemy.tile;
++    if (surface === "water" && strike === R.N_ATOM) {
++      const tiles=Int32Array.from({length:map.N},(_,i)=>i);
++      target=nearest(tiles,map,layout[1],map.H-20,tile=>
++        !map.land[tile] && map.waterBody[tile] > 0 && map.y(tile) < map.H-10);
++    }
+   }
+   sim.tick = Math.max(0, ...sim.structures.map(s => s.activeTick + 1));
+   sim.playingSince = sim.tick;

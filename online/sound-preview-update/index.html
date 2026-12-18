@@ -204,6 +204,7 @@ async function play(item,reveal=false){
   if(item.group==='impact'){
    target.searchParams.set('distance',selectedDistance());
    target.searchParams.set('impact-view',$('input[name=impact-view]:checked')?.value||'scene');
+   target.searchParams.set('impact-surface',$('input[name=impact-surface]:checked')?.value||'land');
   }
   if(isSynced(item))target.searchParams.set('sync-preview','1');
   match.hidden=false;match.src=target.href;
@@ -264,6 +265,14 @@ function render(){
     label.append(input,document.createTextNode(title));views.append(label);
    }
    camera.append(views);section.append(camera);
+   const surf=make('fieldset');surf.className='distance';surf.append(make('legend','Поверхность попадания'));
+   const media=make('div');media.className='opts';
+   for(const [id,title] of [['land','Суша'],['water','Вода']]){
+    const label=make('label'),input=make('input');input.type='radio';input.name='impact-surface';input.value=id;input.checked=id==='land';
+    input.onchange=()=>{if(mode==='scene'&&current?.group==='impact')void play(current,true);};
+    label.append(input,document.createTextNode(title));media.append(label);
+   }
+   surf.append(media);section.append(surf);
   }
   if(g==='shot')section.append(make('p','Выстрел корабля в матчах сейчас беззвучный. Здесь остались прежние звуки для сравнения.'));
   for(const item of catalog.filter(i=>i.group===g)){
