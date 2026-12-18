@@ -591,3 +591,100 @@ index a80efc7..d020dcd 100644
    private drawLaunchWake(ctx:CanvasRenderingContext2D,v:View,vs:Vis,wx:number,wy:number,
      x:number,y:number,angle:number,t:number,moving:boolean,color:readonly [number,number,number],finish?:Finish):void {
      const path = vs.launchWake ??= [];
+--- a/src/client/main.ts
++++ b/src/client/main.ts
+@@ -42,7 +42,7 @@
+ 
+ const labParams = new URLSearchParams(location.search);
+ const labScene = labParams.get("audio-lab");
+-if (labScene === "capture" || labScene === "shot" || labScene === "launch" || labScene === "boat" || labScene === "impact") {
++if (labScene === "capture" || labScene === "country" || labScene === "shot" || labScene === "launch" || labScene === "boat" || labScene === "impact") {
+   const root = document.getElementById("app")!;
+   void import("./audio-lab-match").then(m => m.playAudioLab(root, labScene, labParams.get("tempo") === "slow"));
+ } else {
+--- a/src/client/audio-lab-fixture.ts
++++ b/src/client/audio-lab-fixture.ts
+@@ -6,7 +6,7 @@
+ import { stockTerrain } from "./arsenal-stock-scenarios";
+ import * as R from "../core/rules";
+ 
+-export type LabScene = "capture" | "shot" | "launch" | "boat" | "impact";
++export type LabScene = "capture" | "country" | "shot" | "launch" | "boat" | "impact";
+ 
+ export function makeAudioFixture(world: GameMap, scene: LabScene) {
+   const map=stockTerrain(world);
+@@ -47,6 +47,14 @@
+   let focus=front;
+   if(scene==="impact"){
+     if(front<0)throw new Error("Unusable impact view");
++  }else if(scene==="country"){
++    if(front<0)throw new Error("Unusable front");
++    // Make a small defender on the front so the ordinary conquest event is
++    // quick to trigger, without changing simulation or event handling.
++    for(const tile of sim.landTiles) if(sim.owner[tile]===2&&map.dist2(tile,front)>4**2) sim.setOwner(tile,1);
++    sim.owners[2].spawnTile=front;
++    sim.owners[2].troops=20;
++    sim.owners[2].gold=500000;
+   }else if(scene==="capture"){
+     if(front<0)throw new Error("Unusable front");
+     first=[{t:"attack",p:1,tile:front,ratio:.55}];
+--- a/src/client/audio-lab-match.ts
++++ b/src/client/audio-lab-match.ts
+@@ -10,7 +10,7 @@
+   const canvas=h("canvas",{style:"width:100%;height:100%;display:block;position:absolute;inset:0", "aria-label":"The Open World · игровой рендер"});
+   const score=h("div",{style:"position:absolute;top:8px;left:8px;right:8px;pointer-events:none;display:flex;justify-content:space-between;gap:4px"},
+     h("span",{class:"glass",style:"font-size:12px;padding:4px 8px;border-radius:10px"},"The Open World · тестовый матч"),
+-    h("span",{class:"glass",style:"font-size:12px;padding:4px 8px;border-radius:10px"},scene==="capture"?"Захват":scene==="shot"?"Выстрел":scene==="boat"?"Десантная лодка":scene==="impact"?"Обычный взрыв":"Спуск на воду"));
++    h("span",{class:"glass",style:"font-size:12px;padding:4px 8px;border-radius:10px"},scene==="country"?"Полный захват страны":scene==="capture"?"Захват":scene==="shot"?"Выстрел":scene==="boat"?"Десантная лодка":scene==="impact"?"Обычный взрыв":"Спуск на воду"));
+   const status=h("div",{role:"status",style:"position:absolute;bottom:8px;left:8px;font-size:12px;padding:4px 8px;border-radius:10px",class:"glass"},"Загрузка карты…");
+   const frame=h("div",{style:"position:fixed;inset:0;background:#223953"},canvas,score,status);
+   root.append(frame);
+@@ -87,15 +87,18 @@
+     const {sim,focus,first}=makeAudioFixture(world,scene);
+     const r=new Renderer(canvas,sim,"earth",1,1.5);
+     r.world.reduceMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
+-    const setCamera=()=>{r.resize();r.centerOn(focus, Math.max(2.15,Math.min(4.6,r.vw/(scene==="capture"?92:112))));};
++    const setCamera=()=>{r.resize();r.centerOn(focus, Math.max(2.15,Math.min(4.6,r.vw/(scene==="country"?52:scene==="capture"?92:112))));};
+     setCamera();window.addEventListener("resize",setCamera);
+     const start=performance.now(), max=scene==="capture"?8000:5900;
+     let lastStep=0, lastSound=-1000, captureSeen=sim.battleCaptureTiles[1]??0, sent=false, shot=false, deployed=false;
+-    const details=scene==="capture"?"Граница · настоящая смена владельца":scene==="shot"?"Фрегат · штатный выстрел":scene==="boat"?"Берег · отправка десантной лодки":"Порт · спуск военного корабля";
++    const details=scene==="country"?"Последняя территория соперника":scene==="capture"?"Граница · настоящая смена владельца":scene==="shot"?"Фрегат · штатный выстрел":scene==="boat"?"Берег · отправка десантной лодки":"Порт · спуск военного корабля";
+     status.textContent=details;
+     function draw(now:number){
+       const time=now-start, tick=slow&&scene==="capture"?160:100;
+-      if(time>=650 && !sent){sim.step(first);sent=true;lastStep=time;}
++      if(time>=650 && !sent){
++        if(scene==="country") sim.startAttack(1,2,Math.floor(sim.owners[1].troops*.7),-1);
++        sim.step(first);sent=true;lastStep=time;
++      }
+       if(sent&&time-lastStep>=tick){sim.step([]);lastStep=time;}
+       if(sim.fx.length){
+         r.addFx(sim.fx);
+@@ -103,6 +106,15 @@
+         sim.fx.length=0;
+       }
+       if((scene==="launch"||scene==="boat")&&!deployed&&sim.msgs.some(m=>m.to===1&&m.key===(scene==="boat"?"boat_sent":"warship_dispatched"))){deployed=true;message("audio-lab-cue");}
++      if(scene==="country" && !deployed){
++        const result=sim.msgs.find(m=>m.to===1&&m.key==="you_conquered");
++        if(result){
++          deployed=true;status.textContent="Страна захвачена";
++          r.showCaptureReward(Number(result.args.tile),Number(result.args.reward));
++          message("audio-lab-cue");
++        }
++      }
++      if(scene==="country")sim.msgs.length=0;
+       const count=sim.battleCaptureTiles[1]??0;
+       if(scene==="capture"&&count>captureSeen&&time-lastSound>=(slow?590:145)){captureSeen=count;lastSound=time;message("audio-lab-cue");}
+       r.world.tickMs=tick;
+--- a/src/client/sound.ts
++++ b/src/client/sound.ts
+@@ -223,7 +223,7 @@
+ 
+ // The preview parent is the only audio source for an embedded test match.
+ const labScene = new URLSearchParams(location.search).get("audio-lab");
+-const isAudioLab = labScene === "capture" || labScene === "shot" || labScene === "launch" || labScene === "boat" || labScene === "impact";
++const isAudioLab = labScene === "capture" || labScene === "country" || labScene === "shot" || labScene === "launch" || labScene === "boat" || labScene === "impact";
+ 
+ function ac(): AudioContext | null {
+   if (isAudioLab) return null;

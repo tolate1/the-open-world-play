@@ -5,17 +5,17 @@
 .layout{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;align-items:start}.screen{position:sticky;top:10px}.screen :is(video,iframe){width:100%;aspect-ratio:16/10;min-height:220px;background:#142b39;border:0;border-radius:10px;display:block}.screen [hidden]{display:none}.screen p{min-height:1.5em;margin:8px 0}.distance{margin-top:10px}.distance legend{color:#c1cada;margin-bottom:6px}.distance label{display:inline-flex;gap:5px;align-items:center;border:1px solid #637ea0;border-radius:10px;padding:6px 9px;min-height:40px}.distance label:has(input:checked){background:#295244;border-color:#76cbaa}.distance input{margin:0;accent-color:#78cfaa}.opts,.actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}button[aria-pressed=true]{background:#295244;border-color:#76cbaa}.item-copy b{display:block}.listen-status{display:block;min-height:0}.listen-status:empty{display:none}.actions [data-listen]{min-width:100px}@media(max-width:700px){header{position:sticky;top:env(safe-area-inset-top);gap:8px}.screen{scroll-margin-top:115px}}
 @media(max-width:700px){.layout{display:flex;flex-direction:column;gap:0}.screen{order:-1;position:static;width:100%;margin-bottom:0}main{width:100%}}
 .view-cut{overflow:hidden;border-radius:10px}.view-cut iframe{border-radius:0}
-</style><body><a href="../">← К игре</a><h1>Лаборатория звуков</h1><p>Выбранный захват C, металлические варианты спуска лодки и 10 новых взрывов для обычной ядерки. Все десять новых взрывов играют прямо в карточках, не нужно уходить на Pixabay. «Сцена» отдельно открывает пример из The Open World. «Выбрать» сохраняет вариант. На звук в матчах выбор не влияет.</p>
+</style><body><a href="../">← К игре</a><h1>Лаборатория звуков</h1><p>20 новых вариантов для полного захвата страны, обычный захват территории C, звуки лодок и обычной ядерки. Звуки играют прямо в карточках. «Сцена» отдельно открывает пример из The Open World. «Выбрать» сохраняет вариант. На звук в матчах выбор не влияет.</p>
 <header><label>Громкость <input id="volume" type="range" min="0" max="100" value="65"></label><button id="stop" type="button">Стоп</button><button id="copy" type="button">Скопировать выбор</button><small id="status" role="status">Ничего не выбрано</small></header>
 <div class="layout"><main id="groups"></main><section class="screen" aria-label="Прослушивание в сцене">
 <h2>В игре</h2><div class="view-cut"><iframe id="match" title="Тестовый матч The Open World" hidden></iframe></div>
 <p id="playing" role="status">Нажми «Сцена» рядом с вариантом.</p>
 <div class="opts" id="tempo"><small>Темп захвата:</small><label><input type="radio" name="tempo" value="slow" checked> Медленный</label><label><input type="radio" name="tempo" value="fast"> Быстрый</label></div>
-</section></div><footer><small>Записи не синтезированы. <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">Новые записи: CC0</a>. <a href="https://pixabay.com/service/license-summary/" target="_blank" rel="noopener noreferrer">Лицензия Pixabay</a>.</small></footer>
+</section></div><footer><small>Звуки взяты из открытых библиотек; новые варианты не сгенерированы для лаборатории. <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">Новые записи: CC0</a>. <a href="https://pixabay.com/service/license-summary/" target="_blank" rel="noopener noreferrer">Лицензия Pixabay</a>.</small></footer>
 <script type="module">
 const $=s=>document.querySelector(s), root=$('#groups'), status=$('#status'), volume=$('#volume'), playing=$('#playing');
 let match=$('#match');
-const sections={capture:'Захват территории',impact:'Взрыв обычной ядерки',boat:'Спуск десантной лодки',launch:'Спуск военного корабля',shot:'Архив · выстрел корабля'};
+const sections={country:'Полный захват страны',capture:'Захват территории',impact:'Взрыв обычной ядерки',boat:'Спуск десантной лодки',launch:'Спуск военного корабля',shot:'Архив · выстрел корабля'};
 const make=(name,text)=>{const el=document.createElement(name);if(text)el.textContent=text;return el};
 const key='tow.sound-preview.pixabay.v1';
 let choices={capture:'C',impact:'В01'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
@@ -237,7 +237,8 @@ function paint(){
 }
 function render(){
  for(const [g,title] of Object.entries(sections)){
-  const section=make('section');section.append(make('h2',title));
+  const section=make('section');section.id=g;section.append(make('h2',title));
+  if(g==='country')section.append(make('p','F01–F20. Это звук за последний захват страны и появление флага с наградой. Обычный звук захвата земли не меняется.'));
   if(g==='impact'){
    section.append(make('p','Выбери дистанцию, затем нажми «Сцена». У В01 гул начинается во время полёта: чем ближе, тем короче подводка. Камера реагирует на бас; мягкий удар совпадает со вспышкой. Без MIRV.'));
    const field=make('fieldset');field.className='distance';
@@ -279,5 +280,5 @@ $('#copy').onclick=async()=>{
 volume.oninput=()=>{if(bus)bus.gain.setTargetAtTime(Number(volume.value)/100,ctx.currentTime,.015)};
 $('#tempo').onchange=()=>{if(mode==='scene'&&current?.group==='capture')void play(current)};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&current)stop()});
-try{const res=await fetch('catalog-live-v5.json');if(!res.ok)throw Error();catalog=await res.json();render();}catch{root.textContent='Каталог не загрузился. Обнови страницу.'}
+try{const res=await fetch('catalog-live-v6.json');if(!res.ok)throw Error();catalog=await res.json();render();}catch{root.textContent='Каталог не загрузился. Обнови страницу.'}
 </script></body></html>
