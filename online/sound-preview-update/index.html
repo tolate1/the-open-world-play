@@ -19,7 +19,7 @@ const make=(name,text)=>{const el=document.createElement(name);if(text)el.textCo
 const key='tow.sound-preview.pixabay.v1';
 let choices={capture:'C',impact:'10'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
 choices.capture='C';
-let catalog=[], current, mode, serial=0, ctx, bus, clip, voices = new Set(), cache=new Map(), activeListen, activeStatus;
+let catalog=[], current, mode, serial=0, ctx, bus, clip, opening, flight, flightTimer, voices = new Set(), cache=new Map(), activeListen, activeStatus;
 const cueTitle=item=>item.num+' · '+item.name;
 function clearCard(){
  if(activeListen){activeListen.textContent='Слушать';activeListen.setAttribute('aria-label',activeListen.dataset.label);}
@@ -71,7 +71,16 @@ function playCue(item,buffer){
  const gain=item.gain??1;
  return item.num==='10'?speak(buffer,IMPACT_START,IMPACT_DURATION,gain):speak(buffer,0,undefined,gain);
 }
+function stockCue(file){
+ const id='stock:'+file;
+ if(!cache.has(id)){
+  const pending=fetch('../sfx/'+file+'.mp3').then(r=>{if(!r.ok)throw Error(file);return r.arrayBuffer()}).then(b=>ctx.decodeAudioData(b));
+  cache.set(id,pending);pending.catch(()=>cache.delete(id));
+ }
+ return cache.get(id);
+}
 function silence(){
+ clearTimeout(flightTimer);opening=flight=undefined;
  for(const n of voices){try{n.stop()}catch{}}
  voices.clear();
  if(!match.hidden || match.hasAttribute('src')){
@@ -87,14 +96,14 @@ async function play(item,reveal=false){
  playing.textContent=item.num+' · '+item.name+' · загрузка сцены…';
  try{
   await audio();
-  const buffer=await loadCue(item);
+  const [buffer,hatchSfx,flightSfx]=await Promise.all([loadCue(item),...(item.group==='impact'?[stockCue('hatch'),stockCue('launch')]:[])]);
   if(request!==serial)return;
-  clip=buffer;
+  clip=buffer;opening=hatchSfx;flight=flightSfx;
   const target=new URL('match.html',location.href);
   target.searchParams.set('audio-lab',item.group);
   target.searchParams.set('tempo',$('input[name=tempo]:checked').value);
   target.searchParams.set('run',String(request));
-  target.searchParams.set('lab-v','5');
+  target.searchParams.set('lab-v','6');
   match.hidden=false;match.src=target.href;
  }catch{if(request===serial)playing.textContent='Не удалось загрузить звук. Можно открыть источник.';}
 }
@@ -104,6 +113,10 @@ addEventListener('message',e=>{
  if(e.data.kind==='audio-lab-ready')playing.textContent=label+' · настоящий тестовый матч';
  if(e.data.kind==='audio-lab-ended')playing.textContent=label+' · сцена завершена';
  if(e.data.kind==='audio-lab-error')playing.textContent='Не удалось загрузить карту тестового матча.';
+ if(e.data.kind==='audio-lab-hatch'&&opening&&flight){
+  const req=serial;speak(opening,0,undefined,.32);
+  flightTimer=setTimeout(()=>{if(req===serial&&flight)speak(flight,0,undefined,.372)},230);
+ }
  if(e.data.kind==='audio-lab-cue'&&clip&&ctx&&bus){
   playing.dataset.cues=String(Number(playing.dataset.cues||0)+1);
   playCue(current,clip);
@@ -120,7 +133,7 @@ function paint(){
 function render(){
  for(const [g,title] of Object.entries(sections)){
   const section=make('section');section.append(make('h2',title));
-  if(g==='impact')section.append(make('p','Сверху текущий звук игры. «Сцена» запускает одинаковый обычный взрыв с выбранным звуком. Без MIRV.'));
+  if(g==='impact')section.append(make('p','Сверху текущий звук игры. «Сцена» показывает открытие шахты, полёт и взрыв. Меняется только звук взрыва. Без MIRV.'));
   if(g==='shot')section.append(make('p','Выстрел корабля в матчах сейчас беззвучный. Здесь остались прежние звуки для сравнения.'));
   for(const item of catalog.filter(i=>i.group===g)){
    const row=make('article'), copy=make('div');copy.className='item-copy';copy.append(make('b',item.num+' · '+item.name));

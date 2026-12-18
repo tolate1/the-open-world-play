@@ -36,18 +36,19 @@ index ddc39bb..212efa2 100644
      first=[{t:"attack",p:1,tile:front,ratio:.55}];
    }else if(scene==="boat"){
 diff --git a/src/client/audio-lab-match.ts b/src/client/audio-lab-match.ts
-index 4708e03..3ce095d 100644
+index 4708e03..f413238 100644
 --- a/src/client/audio-lab-match.ts
 +++ b/src/client/audio-lab-match.ts
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,8 @@
  // Live mini-match for auditioning sounds, using the same Renderer as normal play.
  import { loadMap } from "./maps";
  import { Renderer } from "./render";
-+import { N_ATOM, NUKE_OUTER } from "../core/rules";
++import { N_ATOM } from "../core/rules";
++import { stockScene, stockTerrain } from "./arsenal-stock-scenarios";
  import { makeAudioFixture, type LabScene } from "./audio-lab-fixture";
  import { h } from "./ui";
  export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolean) {
-@@ -8,7 +9,7 @@ export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolea
+@@ -8,14 +10,63 @@ export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolea
    const canvas=h("canvas",{style:"width:100%;height:100%;display:block;position:absolute;inset:0", "aria-label":"The Open World · игровой рендер"});
    const score=h("div",{style:"position:absolute;top:8px;left:8px;right:8px;pointer-events:none;display:flex;justify-content:space-between;gap:4px"},
      h("span",{class:"glass",style:"font-size:12px;padding:4px 8px;border-radius:10px"},"The Open World · тестовый матч"),
@@ -56,37 +57,60 @@ index 4708e03..3ce095d 100644
    const status=h("div",{role:"status",style:"position:absolute;bottom:8px;left:8px;font-size:12px;padding:4px 8px;border-radius:10px",class:"glass"},"Загрузка карты…");
    const frame=h("div",{style:"position:fixed;inset:0;background:#223953"},canvas,score,status);
    root.append(frame);
-@@ -20,14 +21,21 @@ export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolea
+   const run=new URLSearchParams(location.search).get("run");
+   function message(kind:string){if(parent!==window)parent.postMessage({kind,scene,run},location.origin);}
+   try{
+-    const {sim,focus,first}=makeAudioFixture(await loadMap("world"),scene);
++    const world=await loadMap("world");
++    if(scene==="impact"){
++      // Reuse the existing, isolated Arsenal gameplay vignette. Only listen
++      // for presentation events; no changes to game rules or real matches.
++      const map=stockTerrain(world);
++      const replay=stockScene(map,"n"+N_ATOM,["Вы","Соперник"]);
++      const r=new Renderer(canvas,replay.sim,"earth",0,2,true);
++      r.world.reduceMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
++      r.world.tickMs=100;
++      const xs=replay.frameTiles.map(t=>map.x(t)),ys=replay.frameTiles.map(t=>map.y(t));
++      const dx=Math.max(...xs)-Math.min(...xs),dy=Math.max(...ys)-Math.min(...ys);
++      const focus=map.tile(Math.round((Math.min(...xs)+Math.max(...xs))/2),Math.round((Math.min(...ys)+Math.max(...ys))/2));
++      const resize=()=>{r.resize();r.centerOn(focus,Math.min(5.2,r.vw/(dx+36),r.vh/(dy+92)));};
++      resize();window.addEventListener("resize",resize);
++      status.textContent="Шахта готова";
++      const start=performance.now();
++      let began=false, impactAt=-1, nextTick=start+850, opened=false;
++      message("audio-lab-ready");
++      function playback(now:number){
++        if(!began&&now-start>=750){
++          began=true;
++          if(!replay.arm()||!replay.confirm(replay.tile)){
++            status.textContent="Не удалось запустить игровую сцену.";
++            message("audio-lab-error");return;
++          }
++        }
++        let impactFrame=false;
++        if(began&&impactAt<0){
++          const events=replay.sim.fx.splice(0);
++          if(now>=nextTick){nextTick=now+100;events.push(...replay.advance());}
++          if(events.length)r.addFx(events);
++          if(!opened&&events.some(e=>e.k==="launch"&&e.silo)){
++            opened=true;status.textContent="Шахта открывается";message("audio-lab-hatch");
++            window.setTimeout(()=>{if(impactAt<0)status.textContent="Ракета в полёте";},230);
++          }
++          if(events.some(e=>e.k==="nuke")){
++            impactAt=now;impactFrame=true;status.textContent="Взрыв";
++          }
++        }
++        r.frame(true,false,false);
++        if(impactFrame)message("audio-lab-cue");
++        if((impactAt>=0&&now-impactAt>=6000)||now-start>28000){
++          window.removeEventListener("resize",resize);
++          if(impactAt<0){status.textContent="Не удалось завершить игровую сцену.";message("audio-lab-error");}
++          else{status.textContent="Сцена завершена";message("audio-lab-ended");}
++        }else requestAnimationFrame(playback);
++      }
++      requestAnimationFrame(playback);return;
++    }
++    const {sim,focus,first}=makeAudioFixture(world,scene);
+     const r=new Renderer(canvas,sim,"earth",1,1.5);
      r.world.reduceMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
      const setCamera=()=>{r.resize();r.centerOn(focus, Math.max(2.15,Math.min(4.6,r.vw/(scene==="capture"?92:112))));};
-     setCamera();window.addEventListener("resize",setCamera);
--    const start=performance.now(), max=scene==="capture"?8000:5900;
-+    const start=performance.now(), max=scene==="impact"?8300:scene==="capture"?8000:5900;
-     let lastStep=0, lastSound=-1000, captureSeen=sim.battleCaptureTiles[1]??0, sent=false, shot=false, deployed=false;
--    const details=scene==="capture"?"Граница · настоящая смена владельца":scene==="shot"?"Фрегат · штатный выстрел":scene==="boat"?"Берег · отправка десантной лодки":"Порт · спуск военного корабля";
-+    const details=scene==="capture"?"Граница · настоящая смена владельца":scene==="shot"?"Фрегат · штатный выстрел":scene==="boat"?"Берег · отправка десантной лодки":scene==="impact"?"Карта · тест обычного взрыва":"Порт · спуск военного корабля";
-     status.textContent=details;
-     function draw(now:number){
-       const time=now-start, tick=slow&&scene==="capture"?160:100;
--      if(time>=650 && !sent){sim.step(first);sent=true;lastStep=time;}
--      if(sent&&time-lastStep>=tick){sim.step([]);lastStep=time;}
-+      const previewImpact=scene==="impact" && time>=650 && !sent;
-+      if(previewImpact){
-+        // Visual-only, reuse the stock game effect. No game action, damage or launch.
-+        r.addFx([{k:"nuke",tile:focus,owner:2,r:NUKE_OUTER[N_ATOM],nk:N_ATOM}]);
-+        sent=true;
-+      }else if(scene!=="impact"){
-+        if(time>=650 && !sent){sim.step(first);sent=true;lastStep=time;}
-+        if(sent&&time-lastStep>=tick){sim.step([]);lastStep=time;}
-+      }
-       if(sim.fx.length){
-         r.addFx(sim.fx);
-         if(scene==="shot"&&!shot&&sim.fx.some(e=>e.k==="shell"&&e.capture===false)){shot=true;message("audio-lab-cue");}
-@@ -38,6 +46,7 @@ export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolea
-       if(scene==="capture"&&count>captureSeen&&time-lastSound>=(slow?590:145)){captureSeen=count;lastSound=time;message("audio-lab-cue");}
-       r.world.tickMs=tick;
-       r.frame(true,false,false);
-+      if(previewImpact)message("audio-lab-cue");
-       if(time<max) requestAnimationFrame(draw);
-       else {message("audio-lab-ended");status.textContent=details+" · завершено";}
-     }
