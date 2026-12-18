@@ -1,0 +1,50 @@
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -439,10 +439,7 @@
+         if (f.artillery) {
+           const gain = artilleryGain(sx, sy, w, hh, this.r.scale);
+           if (gain > 0) sfx("artillery-dry", gain);
+-        } else if (f.capture === false) {
+-          const gain = artilleryGain(sx, sy, w, hh, this.r.scale);
+-          if(gain>0) sfx("warship-shot", gain);
+-        } else if (!f.capture) sfx("cannon", near * 0.9);
++        } else if (f.capture === undefined) sfx("cannon", near * 0.9);
+         break;
+       case "sink":
+         if (impactDelay > 0) {
+--- a/src/client/sound.ts
++++ b/src/client/sound.ts
+@@ -14,7 +14,6 @@
+   | "notify"
+   | "hover-pop"
+   | "warship-order"
+-  | "warship-shot"
+   | "artillery-dry"
+   | "hatch"
+   | "retreat"
+@@ -55,7 +54,6 @@
+   notify: [0.442, 0.02, 250, 1],
+   "hover-pop": [0.24, 0, 95, 1],
+   "warship-order": [0.38, 0, 220, 1],
+-  "warship-shot": [0.38, .025, 125, 3],
+   "artillery-dry": [0.20, 0, 180, 1],
+   hatch: [0.32, 0, 500, 1],
+   retreat: [0.372, 0.05, 150, 2],
+@@ -103,7 +101,7 @@
+   tap:"ui-tap.ogg", capital:"capital.wav", "attack-share":"attack-share.wav",
+   start:"match-start.ogg", grab:"case-lid.ogg", "crate-drop":"case-drop.ogg",
+   defeat:"defeat.ogg", cannon:"cannon.ogg", "naval-sink":"sinking.ogg", "mirv-drum":"deep-fx.ogg", "mirv-split":"mirv-split-scene.mp4",
+-  "warship-order":"naval-ship-launch.mp3", "warship-shot":"naval-ship-shot.mp3",
++  "warship-order":"naval-ship-launch.mp3",
+ };
+ async function decodeAudio(context: AudioContext, path: string): Promise<AudioBuffer> {
+   const revision = import.meta.env.VITE_TOW_RELEASE_ID as string | undefined;
+@@ -128,7 +126,7 @@
+ export type SoundChannel = "effects" | "music" | EffectChannel;
+ 
+ const effectGroup: Partial<Record<Sfx, EffectChannel>> = {
+-  cannon: "shots", "warship-shot":"shots", "warship-order":"shots", "artillery-dry": "shots", hatch: "shots", intercept: "shots", launch: "shots",
++  cannon: "shots", "warship-order":"shots", "artillery-dry": "shots", hatch: "shots", intercept: "shots", launch: "shots",
+   boom: "explosions", warhead: "explosions", sink: "explosions", "naval-sink": "explosions", "mirv-drum": "explosions", "mirv-split": "explosions",
+   grab: "interface", "capture-seal": "capture", "capture-04b": "capture",
+ };
