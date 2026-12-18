@@ -7717,7 +7717,7 @@ HcmV?d00001
 
 diff --git a/public/sound-preview/index.html b/public/sound-preview/index.html
 new file mode 100644
-index 0000000..72aa632
+index 0000000..89f95a3
 --- /dev/null
 +++ b/public/sound-preview/index.html
 @@ -0,0 +1,147 @@
@@ -7741,7 +7741,7 @@ index 0000000..72aa632
 +const key='tow.sound-preview.pixabay.v1';
 +let choices={impact:'10'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
 +let catalog=[], current, mode, serial=0, ctx, bus, clip, voices = new Set(), cache=new Map(), activeListen, activeStatus;
-+const title=item=>item.num+' · '+item.name;
++const cueTitle=item=>item.num+' · '+item.name;
 +function clearCard(){
 + if(activeListen){activeListen.textContent='Слушать';activeListen.setAttribute('aria-label',activeListen.dataset.label);}
 + if(activeStatus)activeStatus.textContent='';
@@ -7777,7 +7777,7 @@ index 0000000..72aa632
 +async function listen(item,button,label){
 + if(mode==='listen'&&activeListen===button){stop();return;}
 + const request=++serial;silence();mode='listen';current=item;
-+ activeListen=button;activeStatus=label;label.textContent='Загрузка…';button.textContent='Стоп';button.setAttribute('aria-label','Остановить '+title(item));
++ activeListen=button;activeStatus=label;label.textContent='Загрузка…';button.textContent='Стоп';button.setAttribute('aria-label','Остановить '+cueTitle(item));
 + try{
 +  await audio();
 +  const buffer=await loadCue(item);
@@ -7845,8 +7845,8 @@ index 0000000..72aa632
 +   const a=make('a','Pixabay · '+item.author);a.href=item.url;a.target='_blank';a.rel='noopener noreferrer';copy.append(a);
 +   const actions=make('div');actions.className='actions';
 +   const label=make('small');label.className='listen-status';label.setAttribute('role','status');copy.append(label);
-+   const sample=make('button','Слушать');sample.dataset.listen=item.num;sample.dataset.label='Слушать '+title(item);sample.setAttribute('aria-label',sample.dataset.label);sample.onclick=()=>void listen(item,sample,label);
-+   const scene=make('button','Сцена');scene.setAttribute('aria-label','Сцена '+title(item));scene.onclick=()=>void play(item,true);
++   const sample=make('button','Слушать');sample.dataset.listen=item.num;sample.dataset.label='Слушать '+cueTitle(item);sample.setAttribute('aria-label',sample.dataset.label);sample.onclick=()=>void listen(item,sample,label);
++   const scene=make('button','Сцена');scene.setAttribute('aria-label','Сцена '+cueTitle(item));scene.onclick=()=>void play(item,true);
 +   const choose=make('button');choose.dataset.choice=item.num;choose.dataset.group=g;choose.setAttribute('aria-label','Выбор '+item.num+' · '+item.name);
 +   choose.onclick=()=>{if(choices[g]===item.num)delete choices[g];else choices[g]=item.num;try{localStorage.setItem(key,JSON.stringify(choices));}catch{}paint()};
 +   actions.append(sample,scene,choose);row.append(copy,actions);section.append(row);
