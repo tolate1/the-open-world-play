@@ -19,7 +19,7 @@ const make=(name,text)=>{const el=document.createElement(name);if(text)el.textCo
 const key='tow.sound-preview.pixabay.v1';
 let choices={capture:'C',impact:'10'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
 choices.capture='C';
-let catalog=[], current, mode, serial=0, ctx, bus, clip, opening, flight, flightTimer, syncStarted, voices = new Set(), cache=new Map(), activeListen, activeStatus;
+let catalog=[], current, mode, serial=0, ctx, bus, clip, opening, flight, flightTimer, syncStarted, bedNode, bedGain, voices = new Set(), cache=new Map(), activeListen, activeStatus;
 const cueTitle=item=>item.num+' · '+item.name;
 function clearCard(){
  if(activeListen){activeListen.textContent='Слушать';activeListen.setAttribute('aria-label',activeListen.dataset.label);}
@@ -68,7 +68,22 @@ async function listen(item,button,label){
 }
 const IMPACT_START=4.21, IMPACT_DURATION=1.7;
 // V01 decoded waveform: the main transient begins at 4.372 s.
-const LOW_IMPACT_MARK=4.372, LOW_IMPACT_GAIN=.68;
+const LOW_IMPACT_MARK=4.372, LOW_IMPACT_GAIN=.68, LOW_IMPACT_CUT=4.365;
+let bedTrack;
+function getBedTrack(source){
+ if(bedTrack)return bedTrack;
+ const sr=source.sampleRate,len=Math.floor(LOW_IMPACT_CUT*sr),fade=Math.max(2,Math.round(.025*sr)),loop=Math.floor(4.1*sr);
+ bedTrack=ctx.createBuffer(source.numberOfChannels,len,sr);
+ for(let channel=0;channel<source.numberOfChannels;channel++){
+  const original=source.getChannelData(channel),out=bedTrack.getChannelData(channel);
+  out.set(original.subarray(0,len));
+  for(let i=0;i<fade;i++){
+   const f=i/(fade-1);
+   out[len-fade+i]=out[len-fade+i]*(1-f)+original[loop-fade+i]*f;
+  }
+ }
+ return bedTrack;
+}
 const isSynced=item=>item.group==='impact'&&item.num==='В01';
 function syncImpactPreview(){
  if(syncStarted||!clip||!match.contentWindow)return;
@@ -78,7 +93,12 @@ function syncImpactPreview(){
  const marker=out?.performanceTime>0 && out?.contextTime>0
   ? out.performanceTime+(when+LOW_IMPACT_MARK-out.contextTime)*1000
   : performance.now()+(when-ctx.currentTime+LOW_IMPACT_MARK+(ctx.outputLatency||ctx.baseLatency||0))*1000;
- speak(clip,0,undefined,LOW_IMPACT_GAIN,when);
+ const source=ctx.createBufferSource(),gate=ctx.createGain();
+ source.buffer=getBedTrack(clip);
+ source.loop=true;source.loopStart=4.1;source.loopEnd=source.buffer.duration;
+ gate.gain.value=LOW_IMPACT_GAIN;source.connect(gate).connect(bus);
+ source.onended=()=>{voices.delete(source);source.disconnect();gate.disconnect()};
+ voices.add(source);bedNode=source;bedGain=gate;source.start(when,0);
  match.contentWindow.postMessage({kind:'sound-preview-sync',run:String(serial),marker:performance.timeOrigin+marker},location.origin);
 }
 function playCue(item,buffer){
@@ -93,8 +113,17 @@ function stockCue(file){
  }
  return cache.get(id);
 }
+function finishSyncedImpact(){
+ if(!bedNode||!bedGain)return;
+ const now=ctx.currentTime;
+ bedGain.gain.setValueAtTime(LOW_IMPACT_GAIN,now);
+ bedGain.gain.linearRampToValueAtTime(0,now+.028);
+ bedNode.stop(now+.032);
+ bedNode=bedGain=undefined;
+ speak(clip,LOW_IMPACT_CUT,undefined,LOW_IMPACT_GAIN);
+}
 function silence(){
- clearTimeout(flightTimer);opening=flight=undefined;syncStarted=false;
+ clearTimeout(flightTimer);opening=flight=undefined;syncStarted=false;bedNode=bedGain=undefined;
  for(const n of voices){try{n.stop()}catch{}}
  voices.clear();
  if(!match.hidden || match.hasAttribute('src')){
@@ -117,7 +146,7 @@ async function play(item,reveal=false){
   target.searchParams.set('audio-lab',item.group);
   target.searchParams.set('tempo',$('input[name=tempo]:checked').value);
   target.searchParams.set('run',String(request));
-  target.searchParams.set('lab-v','7');
+  target.searchParams.set('lab-v','8');
   if(isSynced(item))target.searchParams.set('sync-preview','1');
   match.hidden=false;match.src=target.href;
  }catch{if(request===serial)playing.textContent='Не удалось загрузить звук. Можно открыть источник.';}
@@ -137,7 +166,7 @@ addEventListener('message',e=>{
  }
  if(e.data.kind==='audio-lab-cue'&&clip&&ctx&&bus){
   playing.dataset.cues=String(Number(playing.dataset.cues||0)+1);
-  if(isSynced(current))playing.textContent=label+' · удар по вспышке';
+  if(isSynced(current)){finishSyncedImpact();playing.textContent=label+' · удар по вспышке';}
   else playCue(current,clip);
  }
 });
