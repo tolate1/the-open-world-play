@@ -228,12 +228,31 @@ addEventListener('message',e=>{
   const req=serial;
   flightTimer=setTimeout(()=>{if(req===serial&&flight)speak(flight,0,undefined,synced?.24:.372)},230);
  }
+ if(current.group==='country-strike'&&e.data.kind==='audio-lab-country-beat'&&clip){
+  speak(clip,0,undefined,.44);
+  playing.dataset.cues=String(e.data.beats);
+  playing.textContent='40M · отдельные вспышки: '+e.data.beats;
+ }
  if(e.data.kind==='audio-lab-cue'&&clip&&ctx&&bus){
   playing.dataset.cues=String(Number(playing.dataset.cues||0)+1);
   if(isSynced(current)){finishSyncedImpact();playing.textContent=label+' · удар по вспышке';}
   else playCue(current,clip);
  }
 });
+async function playCountryStrike(){
+ const request=++serial;silence();current={group:'country-strike',num:'40M',name:'РГЧ (MIRV)'};mode='scene';
+ playing.dataset.cues='0';playing.textContent='40M · загрузка настоящей игровой сцены…';
+ if(matchMedia('(max-width:700px)').matches) $('.screen').scrollIntoView({block:'start'});
+ try{
+  await audio();
+  const drum=await loadCue({num:'country-drum',cue:'../sfx/release-audio/deep-fx.ogg'});
+  if(request!==serial)return;
+  clip=drum;
+  const target=new URL('match.html',location.href);
+  target.searchParams.set('audio-lab','country-strike');target.searchParams.set('run',String(request));
+  match.hidden=false;match.src=target.href;
+ }catch{if(request===serial)playing.textContent='Не удалось загрузить тест.';}
+}
 function paint(){
  for(const button of root.querySelectorAll('[data-choice]')){
   const on=choices[button.dataset.group]===button.dataset.choice;
@@ -290,6 +309,13 @@ function render(){
    if(item.num==='C'){choose.disabled=true;} actions.append(choose);row.append(copy,actions);section.append(row);
   }
   root.append(section);
+  if(g==='impact'){
+   const strike=make('section');strike.id='country-strike';
+   strike.append(make('h2','РГЧ (MIRV) · игровая сцена'));
+   strike.append(make('p','Запуск на том же движке, что и в матче. Это не отдельный полигон с сеткой независимых попаданий.'));
+   const run=make('button','Запустить сцену 40M');run.onclick=()=>void playCountryStrike();
+   strike.append(run);root.append(strike);
+  }
  }
  paint();
 }
