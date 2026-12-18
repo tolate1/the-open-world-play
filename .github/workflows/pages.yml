@@ -2,7 +2,7 @@ name: Publish browser game
 on:
   push:
     branches: [main]
-    paths: ['release/**', 'online/pages-*', '.github/workflows/pages.yml']
+    paths: ['release/**', 'online/pages-*', 'online/sound-preview-update/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
