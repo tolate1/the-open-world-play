@@ -23,6 +23,7 @@ choices.capture='C';
 let catalog=[], current, mode, serial=0, ctx, bus, clip, softHit, opening, flight, flightTimer, bedNode, bedGain, voices = new Set(), cache=new Map(), activeListen, activeStatus;
 const cueTitle=item=>item.num+' · '+item.name;
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let cameraGain=1;
 let shakeNode, shakeFilter, shakeFrame=0, shakeSamples, shakeLevel=0;
 function resetShake(){
  cancelAnimationFrame(shakeFrame);shakeFrame=0;shakeLevel=0;match.style.transform='';
@@ -42,7 +43,7 @@ function watchShake(gate){
    if(mode!=='scene'||!current||!isSynced(current)||reduceMotion.matches){resetShake();return;}
    shakeNode.getFloatTimeDomainData(shakeSamples);
    let sum=0;for(const x of shakeSamples)sum+=x*x;
-   const level=Math.min(1,Math.sqrt(sum/shakeSamples.length)*5.8)*Math.sqrt(Number(volume.value)/100);
+   const level=Math.min(1,Math.sqrt(sum/shakeSamples.length)*5.8)*Math.sqrt(Number(volume.value)/100)*cameraGain;
    shakeLevel=level>shakeLevel?level:shakeLevel*.78+level*.22;
    if(shakeLevel<.015)match.style.transform='';
    else{
@@ -176,7 +177,7 @@ function finishSyncedImpact(){
   if(softHit)speak(softHit,0,undefined,LOW_IMPACT_GAIN,0,true);
 }
 function silence(){
- resetShake();clearTimeout(flightTimer);opening=flight=softHit=undefined;bedNode=bedGain=undefined;
+ cameraGain=1;resetShake();clearTimeout(flightTimer);opening=flight=softHit=undefined;bedNode=bedGain=undefined;
  for(const n of voices){try{n.stop()}catch{}}
  voices.clear();
  if(!match.hidden || match.hasAttribute('src')){
@@ -200,7 +201,10 @@ async function play(item,reveal=false){
   target.searchParams.set('tempo',$('input[name=tempo]:checked').value);
   target.searchParams.set('run',String(request));
   target.searchParams.set('lab-v','9');
-  if(item.group==='impact')target.searchParams.set('distance',selectedDistance());
+  if(item.group==='impact'){
+   target.searchParams.set('distance',selectedDistance());
+   target.searchParams.set('impact-view',$('input[name=impact-view]:checked')?.value||'scene');
+  }
   if(isSynced(item))target.searchParams.set('sync-preview','1');
   match.hidden=false;match.src=target.href;
  }catch{if(request===serial)playing.textContent='Не удалось загрузить звук. Можно открыть источник.';}
@@ -209,12 +213,14 @@ addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==match.contentWindow||mode!=='scene'||!current||e.data?.scene!==current.group||String(e.data?.run)!==String(serial))return;
  const label=current.num+' · '+current.name;
  if(e.data.kind==='audio-lab-ready'){
+  if(Number.isFinite(e.data.cameraGain)) cameraGain=Math.max(0,Math.min(1,e.data.cameraGain));
   const here=distanceText[e.data.distance];
   playing.textContent=label+(here?' · '+here+' дистанция':' · настоящий тестовый матч');
  }
  if(e.data.kind==='audio-lab-ended'){resetShake();playing.textContent=label+' · сцена завершена';}
  if(e.data.kind==='audio-lab-error'){silence();mode=current=undefined;playing.textContent='Не удалось загрузить сцену.';}
  if(e.data.kind==='audio-lab-hatch'){
+  if(Number.isFinite(e.data.cameraGain)) cameraGain=Math.max(0,Math.min(1,e.data.cameraGain));
   const synced=isSynced(current);
   if(synced){startSyncedRumble(e.data.leadMs);playing.textContent=label+' · полёт, нарастает гул';}
   if(opening)speak(opening,0,undefined,.32);
@@ -250,6 +256,14 @@ function render(){
     label.append(input,document.createTextNode(name));options.append(label);
    }
    field.append(options);section.append(field);
+   const camera=make('fieldset');camera.className='distance';camera.append(make('legend','Положение камеры (тряска)'));
+   const views=make('div');views.className='opts';
+   for(const [id,title] of [['scene','Весь полёт'],['close','У взрыва'],['edge','Неподалёку'],['away','Далеко']]){
+    const label=make('label'),input=make('input');input.type='radio';input.name='impact-view';input.value=id;input.checked=id==='scene';
+    input.onchange=()=>{if(mode==='scene'&&current?.group==='impact')void play(current,true);};
+    label.append(input,document.createTextNode(title));views.append(label);
+   }
+   camera.append(views);section.append(camera);
   }
   if(g==='shot')section.append(make('p','Выстрел корабля в матчах сейчас беззвучный. Здесь остались прежние звуки для сравнения.'));
   for(const item of catalog.filter(i=>i.group===g)){

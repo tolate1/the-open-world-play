@@ -688,3 +688,98 @@ index a80efc7..d020dcd 100644
  
  function ac(): AudioContext | null {
    if (isAudioLab) return null;
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -422,7 +422,7 @@
+         if (f.artilleryImpact) break; // The selected dry cue already played at the muzzle.
+         if (f.nk === R.N_ATOM || f.nk === R.N_HYDROGEN) {
+           const pulse = sfx("ordinary-impact-b01", Math.max(.18, near));
+-          if (pulse) this.r.playImpactMotion(pulse);
++          if (pulse) this.r.playImpactMotion(f.tile, f.r, pulse);
+         } else sfx(f.r >= 25 ? "boom" : "warhead", Math.max(f.r >= 25 ? 0.45 : 0.15, near));
+         break;
+       case "intercept":
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -494,10 +494,20 @@
+     return !sim.owner[tile] && !sim.flooded[tile] && (sim.flags[tile] & F_FALLOUT) ? this.paintedOwners[tile] : 0;
+   }
+ 
+-  private impactMotion: { sample: () => number; began: number }[] = [];
++  private impactMotion: { sample: () => number; began: number; x: number; y: number; radius: number }[] = [];
+ 
+-  playImpactMotion(sample: () => number): void {
+-    this.impactMotion.push({sample, began: performance.now()});
++  playImpactMotion(tile: number, radius: number, sample: () => number): void {
++    this.impactMotion.push({sample, began: performance.now(), x: this.sim.map.x(tile)+.5, y: this.sim.map.y(tile)+.5, radius});
++  }
++
++  impactProximity(x: number, y: number, radius: number): number {
++    // At wide zoom, a visible strike across the map is not equivalent to a nearby one.
++    // The full-strength zone is capped in map tiles; outside it, use a smooth falloff.
++    const halfX=Math.min(this.vw/this.scale*.30,radius*.7);
++    const halfY=Math.min(Math.max(0,this.vh-this.bottomOcclusion)/this.scale*.30,radius*.7);
++    const d=Math.hypot(Math.max(0,Math.abs(x-this.cx)-halfX),Math.max(0,Math.abs(y-this.cy)-halfY));
++    const u=Math.max(0,1-d/Math.max(32,radius*2.15));
++    return u*u*(3-2*u);
+   }
+ 
+   takeCountryImpact(): boolean {
+@@ -862,7 +872,8 @@
+     if (this.impactMotion.length) {
+       this.impactMotion=this.impactMotion.filter(({began})=>now-began<3000);
+       if (!paused && !this.world.reduceMotion)
+-        for (const {sample} of this.impactMotion) audioStrength=Math.max(audioStrength,sample());
++        for (const {sample,x,y,radius} of this.impactMotion)
++          audioStrength=Math.max(audioStrength,sample()*this.impactProximity(x,y,radius));
+     }
+     const audioX=audioStrength*(Math.sin(now*.043)*4.8 + Math.sin(now*.083)*1.5);
+     const audioY=audioStrength*(Math.cos(now*.053)*3.9 + Math.cos(now*.089)*1.2);
+--- a/src/client/audio-lab-match.ts
++++ b/src/client/audio-lab-match.ts
+@@ -1,7 +1,7 @@
+ // Live mini-match for auditioning sounds, using the same Renderer as normal play.
+ import { loadMap } from "./maps";
+ import { Renderer } from "./render";
+-import { N_ATOM } from "../core/rules";
++import { N_ATOM, NUKE_OUTER } from "../core/rules";
+ import { stockScene, stockTerrain } from "./arsenal-stock-scenarios";
+ import { makeAudioFixture, type LabScene } from "./audio-lab-fixture";
+ import { h } from "./ui";
+@@ -42,12 +42,25 @@
+       const xs=replay.frameTiles.map(t=>map.x(t)),ys=replay.frameTiles.map(t=>map.y(t));
+       const dx=Math.max(...xs)-Math.min(...xs),dy=Math.max(...ys)-Math.min(...ys);
+       const focus=map.tile(Math.round((Math.min(...xs)+Math.max(...xs))/2),Math.round((Math.min(...ys)+Math.max(...ys))/2));
+-      const resize=()=>{r.resize();r.centerOn(focus,Math.min(5.2,r.vw/(dx+72),r.vh/(dy+92)));};
++      const camera=params.get("impact-view");
++      const radius=NUKE_OUTER[N_ATOM];
++      const hitX=map.x(replay.tile),hitY=map.y(replay.tile);
++      let cameraGain=1;
++      const resize=()=>{
++        r.resize();
++        if(camera==="close"||camera==="edge"||camera==="away"){
++          const dir=hitX>map.W/2?-1:1;
++          const offset=camera==="close"?0:camera==="edge"?Math.round(radius*1.65):radius*5;
++          const x=Math.max(0,Math.min(map.W-1,hitX+dir*offset));
++          r.centerOn(map.tile(x,hitY),5.2);
++        }else r.centerOn(focus,Math.min(5.2,r.vw/(dx+72),r.vh/(dy+92)));
++        cameraGain=r.impactProximity(hitX+.5,hitY+.5,radius);
++      };
+       resize();window.addEventListener("resize",resize);
+       status.textContent="Шахта готова";
+       const start=performance.now();
+       let began=false, impactAt=-1, nextTick=start+850, opened=false;
+-      message("audio-lab-ready",{distance,leadMs,demoSeparation:Math.round(Math.hypot(dx,dy))});
++      message("audio-lab-ready",{distance,leadMs,cameraGain,demoSeparation:Math.round(Math.hypot(dx,dy))});
+       function playback(now:number){
+         if(!began&&now-start>=750){
+           began=true;nextTick=now+100;
+@@ -74,7 +87,7 @@
+           }
+         }
+         r.frame(true,false,false);
+-        if(hatchFrame)message("audio-lab-hatch",{leadMs});
++        if(hatchFrame)message("audio-lab-hatch",{leadMs,cameraGain});
+         if(impactFrame)message("audio-lab-cue");
+         if((impactAt>=0&&now-impactAt>=6000)||now-start>28000){
+           window.removeEventListener("resize",resize);
