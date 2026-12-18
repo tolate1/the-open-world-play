@@ -512,3 +512,82 @@ index a80efc7..d020dcd 100644
        } else if (u.kind === R.U_WARSHIP) {
          const L = warshipLength(u.carrier);
          military.push({x:sx,y:sy-L*.44-10,ink:ownerInk([r,g,b])});
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -1422,10 +1422,8 @@
+         return;
+       }
+       targetTitle = t(ship.carrier ? "s_carrier" : "s_warship");
+-      targetTitle += " · " + t("ship_grade", { n: ship.vet + 1 });
+       shipHealth = Math.max(0, Math.min(1, ship.hp / R.warshipMaxHp(ship.vet, ship.carrier)));
+       targetHint = t("move_ship");
+-      if (ship.retreating) targetTitle += " · " + t("ship_repairing");
+     }
+     H.shipHealth.hidden = shipHealth === undefined;
+     if (shipHealth !== undefined && H.shipHealth.value !== shipHealth) H.shipHealth.value = shipHealth;
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1103,7 +1103,6 @@
+     const s = v.scale;
+     const t = this.t;
+     const P = this.parts;
+-    const military: {x:number;y:number;ink:string}[]=[];
+     for (const u of sim.units) {
+       if (u.dead) continue;
+       if (u.kind === R.U_NUKE) {
+@@ -1276,32 +1275,11 @@
+         if (u.troops > 0) this.tag(ctx, sx, sy - L * 0.6, R.formatTroops(u.troops));
+       } else if (u.kind === R.U_WARSHIP) {
+         const L = warshipLength(u.carrier);
+-        military.push({x:sx,y:sy-L*.44-10,ink:ownerInk([r,g,b])});
+         if (u.carrier) drawWarship(ctx, sx, sy, ang, L, color, t, vs?.aim ?? null, vs?.recoil ?? 0, mine);
+         else drawFrigate(ctx, sx, sy, ang, L, color, t, mine);
+         const hp = Math.max(0, Math.min(1, u.hp / R.warshipMaxHp(u.vet, u.carrier)));
+-        if (hp < 0.999 || (mine && u.uid === selected)) {
+-          const bw = L * 0.7;
+-          ctx.fillStyle = "rgba(0,0,0,0.6)";
+-          ctx.beginPath();
+-          ctx.roundRect(sx - bw / 2, sy - L * 0.42, bw, 4, 2);
+-          ctx.fill();
+-          ctx.fillStyle = hp > 0.5 ? "#30d158" : hp > 0.25 ? "#ff9f0a" : "#ff453a";
+-          ctx.beginPath();
+-          ctx.roundRect(sx - bw / 2, sy - L * 0.42, bw * hp, 4, 2);
+-          ctx.fill();
+-          if (hp < 0.5 && Math.random() < 0.3) P.add(wx, wy, 0.3, -0.8, 1.6, 0.5, 0.6, FX.smoke(), Blend.Normal, 0.7, 0.2, 2);
+-        }
+-        for (let i = 0; i < u.vet; i++) {
+-          ctx.strokeStyle = "#ffcc00";
+-          ctx.lineWidth = 2;
+-          ctx.beginPath();
+-          const cy = sy + L * 0.32 + i * 4;
+-          ctx.moveTo(sx - 5, cy);
+-          ctx.lineTo(sx, cy + 3);
+-          ctx.lineTo(sx + 5, cy);
+-          ctx.stroke();
+-        }
++        // A heavily damaged hull can smoke; it has no floating badges, rank, or HP bars.
++        if (hp < 0.5 && Math.random() < 0.3) P.add(wx, wy, 0.3, -0.8, 1.6, 0.5, 0.6, FX.smoke(), Blend.Normal, 0.7, 0.2, 2);
+         if (u.uid === selected && mine) {
+           // The large, solid range ring follows the hull, not the patrol marker.
+           ctx.save();
+@@ -1350,18 +1328,8 @@
+         }
+       }
+     }
+-    // Draw the same-size military marker last so nearby merchant sprites can't cover it.
+-    for(const {x,y,ink} of military){
+-      ctx.save();ctx.translate(x,Math.max(7,y));
+-      ctx.lineWidth=1.5;ctx.lineJoin="round";ctx.strokeStyle="#0c1929";ctx.fillStyle="#f1f8ff";
+-      ctx.beginPath();ctx.moveTo(-5,-1);ctx.lineTo(0,-5);ctx.lineTo(5,-1);
+-      ctx.lineTo(5,2);ctx.lineTo(0,6);ctx.lineTo(-5,2);ctx.closePath();
+-      ctx.fill();ctx.stroke();
+-      ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.lineCap="round";
+-      ctx.beginPath();ctx.moveTo(-2,1);ctx.lineTo(0,3);ctx.lineTo(2,1);ctx.stroke();ctx.restore();
+-    }
+-  }
+-
++  }
++
+   private drawLaunchWake(ctx:CanvasRenderingContext2D,v:View,vs:Vis,wx:number,wy:number,
+     x:number,y:number,angle:number,t:number,moving:boolean,color:readonly [number,number,number],finish?:Finish):void {
+     const path = vs.launchWake ??= [];
