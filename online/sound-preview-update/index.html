@@ -4,7 +4,7 @@
 
 .layout{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;align-items:start}.screen{position:sticky;top:10px}.screen :is(video,iframe){width:100%;aspect-ratio:16/10;min-height:220px;background:#142b39;border:0;border-radius:10px;display:block}.screen [hidden]{display:none}.screen p{min-height:1.5em;margin:8px 0}.opts,.actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}button[aria-pressed=true]{background:#295244;border-color:#76cbaa}.item-copy b{display:block}.listen-status{display:block;min-height:0}.listen-status:empty{display:none}.actions [data-listen]{min-width:100px}@media(max-width:700px){header{position:sticky;top:env(safe-area-inset-top);gap:8px}.screen{scroll-margin-top:115px}}
 @media(max-width:700px){.layout{display:flex;flex-direction:column;gap:0}.screen{order:-1;position:static;width:100%;margin-bottom:0}main{width:100%}}
-</style><body><a href="../">← К игре</a><h1>Лаборатория звуков</h1><p>Выбранный захват C, металлические варианты спуска лодки и 10 новых взрывов для обычной ядерки. «Слушать» играет звук прямо в карточке; «Слушать на Pixabay» открывает запись на сайте автора. «Сцена» отдельно открывает пример из The Open World. «Выбрать» сохраняет вариант. На звук в матчах выбор не влияет.</p>
+</style><body><a href="../">← К игре</a><h1>Лаборатория звуков</h1><p>Выбранный захват C, металлические варианты спуска лодки и 10 новых взрывов для обычной ядерки. Все десять новых взрывов играют прямо в карточках, не нужно уходить на Pixabay. «Сцена» отдельно открывает пример из The Open World. «Выбрать» сохраняет вариант. На звук в матчах выбор не влияет.</p>
 <header><label>Громкость <input id="volume" type="range" min="0" max="100" value="65"></label><button id="stop" type="button">Стоп</button><button id="copy" type="button">Скопировать выбор</button><small id="status" role="status">Ничего не выбрано</small></header>
 <div class="layout"><main id="groups"></main><section class="screen" aria-label="Прослушивание в сцене">
 <h2>В игре</h2><iframe id="match" title="Тестовый матч The Open World" hidden></iframe>
@@ -142,5 +142,5 @@ $('#copy').onclick=async()=>{
 volume.oninput=()=>{if(bus)bus.gain.setTargetAtTime(Number(volume.value)/100,ctx.currentTime,.015)};
 $('#tempo').onchange=()=>{if(mode==='scene'&&current?.group==='capture')void play(current)};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&current)stop()});
-try{const res=await fetch('catalog-live-v3.json');if(!res.ok)throw Error();catalog=await res.json();render();}catch{root.textContent='Каталог не загрузился. Обнови страницу.'}
+try{const res=await fetch('catalog-live-v4.json');if(!res.ok)throw Error();catalog=await res.json();render();}catch{root.textContent='Каталог не загрузился. Обнови страницу.'}
 </script></body></html>
