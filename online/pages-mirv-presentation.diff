@@ -7717,26 +7717,26 @@ HcmV?d00001
 
 diff --git a/public/sound-preview/index.html b/public/sound-preview/index.html
 new file mode 100644
-index 0000000..89f95a3
+index 0000000..d261e2c
 --- /dev/null
 +++ b/public/sound-preview/index.html
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,141 @@
 +<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>The Open World · Лаборатория звуков</title>
 +<style>
 +:root{color-scheme:dark;font:16px/1.45 "SF Pro Rounded",system-ui,sans-serif;background:#101721;color:#eff4ff}*{box-sizing:border-box}body{max-width:920px;margin:0 auto;padding:24px 16px 48px}h1{margin:.5rem 0}p{color:#c1cada}header{background:#182331f5;z-index:2;border:1px solid #536a83;border-radius:16px;display:flex;align-items:center;gap:12px;padding:8px 12px;flex-wrap:wrap}a{color:#9ed7ff}section{border:1px solid #3c526a;border-radius:16px;margin:16px 0;padding:14px;background:#1a2534}h2{font-size:19px;margin:0 0 8px}article{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid #394b5e;padding:9px 0}article a{font-size:13px}button{border:1px solid #637ea0;border-radius:10px;min-height:44px;background:#263a51;color:#fff;padding:6px 12px;font:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid #c1e9ff;outline-offset:2px}small{color:#b4cadf}.status{min-height:1.5rem;color:#c3e7fc;margin:8px 0}fieldset{border:0;padding:0;margin:0 0 8px}label{cursor:pointer}input[type=range]{width:90px;vertical-align:middle}
 +
 +.layout{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;align-items:start}.screen{position:sticky;top:10px}.screen :is(video,iframe){width:100%;aspect-ratio:16/10;min-height:220px;background:#142b39;border:0;border-radius:10px;display:block}.screen [hidden]{display:none}.screen p{min-height:1.5em;margin:8px 0}.opts,.actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}button[aria-pressed=true]{background:#295244;border-color:#76cbaa}.item-copy b{display:block}.listen-status{display:block;min-height:0}.listen-status:empty{display:none}.actions [data-listen]{min-width:100px}@media(max-width:700px){header{position:sticky;top:env(safe-area-inset-top);gap:8px}.screen{scroll-margin-top:115px}}
 +@media(max-width:700px){.layout{display:flex;flex-direction:column;gap:0}.screen{order:-1;position:static;width:100%;margin-bottom:0}main{width:100%}}
-+</style><body><a href="../">← К игре</a><h1>Лаборатория звуков</h1><p>15 записей с Pixabay, из них 5 новых для кораблей. «Слушать» играет звук прямо в карточке. «Сцена» отдельно открывает пример из The Open World. «Выбрать» сохраняет вариант. На звук в матчах выбор не влияет.</p>
++</style><body><a href="../">← К игре</a><h1>Лаборатория звуков</h1><p>18 записей с Pixabay и Freesound, в том числе три механических звука спуска. «Слушать» играет звук прямо в карточке. «Сцена» отдельно открывает пример из The Open World. «Выбрать» сохраняет вариант. На звук в матчах выбор не влияет.</p>
 +<header><label>Громкость <input id="volume" type="range" min="0" max="100" value="65"></label><button id="stop" type="button">Стоп</button><button id="copy" type="button">Скопировать выбор</button><small id="status" role="status">Ничего не выбрано</small></header>
 +<div class="layout"><main id="groups"></main><section class="screen" aria-label="Прослушивание в сцене">
-+<h2>В игре</h2><iframe id="match" title="Тестовый матч The Open World" hidden></iframe><video id="scene" playsinline preload="none" aria-label="Запись из игрового клиента" hidden></video>
++<h2>В игре</h2><iframe id="match" title="Тестовый матч The Open World" hidden></iframe>
 +<p id="playing" role="status">Нажми «Сцена» рядом с вариантом.</p>
 +<div class="opts" id="tempo"><small>Темп захвата:</small><label><input type="radio" name="tempo" value="slow" checked> Медленный</label><label><input type="radio" name="tempo" value="fast"> Быстрый</label></div>
-+</section></div><footer><small>Записи не синтезированы. <a href="https://pixabay.com/service/license-summary/" target="_blank" rel="noopener noreferrer">Лицензия Pixabay</a>.</small></footer>
++</section></div><footer><small>Записи не синтезированы. <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">Новые записи: CC0</a>. <a href="https://pixabay.com/service/license-summary/" target="_blank" rel="noopener noreferrer">Лицензия Pixabay</a>.</small></footer>
 +<script type="module">
-+const $=s=>document.querySelector(s), root=$('#groups'), status=$('#status'), volume=$('#volume'), video=$('#scene'), playing=$('#playing'), match=$('#match');
-+const sections={capture:'Захват территории',shot:'Выстрел военного корабля',launch:'Спуск военного корабля',impact:'Взрыв'};
++const $=s=>document.querySelector(s), root=$('#groups'), status=$('#status'), volume=$('#volume'), playing=$('#playing'), match=$('#match');
++const sections={capture:'Захват территории',shot:'Выстрел военного корабля',launch:'Спуск военного корабля',impact:'Взрыв обычной ядерки'};
 +const make=(name,text)=>{const el=document.createElement(name);if(text)el.textContent=text;return el};
 +const key='tow.sound-preview.pixabay.v1';
 +let choices={impact:'10'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
@@ -7791,20 +7791,14 @@ index 0000000..89f95a3
 +function silence(){
 + for(const n of voices){try{n.stop()}catch{}}
 + voices.clear();
-+ video.pause();if(video.readyState)video.currentTime=0;
-+ if(!match.hidden)match.src='about:blank';match.hidden=true;video.hidden=true;clip=undefined;clearCard();
++ if(!match.hidden)match.src='about:blank';match.hidden=true;clip=undefined;clearCard();
 +}
 +function stop(){serial++;silence();mode=current=undefined;playing.textContent='Остановлено.'}
 +async function play(item,reveal=false){
 + const request=++serial;silence();current=item;mode='scene';playing.dataset.cues='0';
 + if(reveal&&matchMedia('(max-width:700px)').matches)$('.screen').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
 + playing.textContent=item.num+' · '+item.name+' · загрузка сцены…';
-+ if(item.group==='impact'){
-+  match.hidden=true;video.hidden=false;video.volume=Number(volume.value)/100;
-+  video.src='cues/10-match.mp4';
-+  try{await video.play();if(request===serial)playing.textContent=item.num+' · '+item.name+' · запись из игрового клиента';}catch{if(request===serial)playing.textContent='Не удалось открыть запись.';}
-+  return;
-+ }
++ if(item.group==='impact')return;
 + try{
 +  await audio();
 +  const buffer=await loadCue(item);
@@ -7840,16 +7834,17 @@ index 0000000..89f95a3
 +function render(){
 + for(const [g,title] of Object.entries(sections)){
 +  const section=make('section');section.append(make('h2',title));
++  if(g==='impact')section.append(make('p','Только для обычных ядерок. К MIRV этот звук не относится.'));
 +  for(const item of catalog.filter(i=>i.group===g)){
 +   const row=make('article'), copy=make('div');copy.className='item-copy';copy.append(make('b',item.num+' · '+item.name));
-+   const a=make('a','Pixabay · '+item.author);a.href=item.url;a.target='_blank';a.rel='noopener noreferrer';copy.append(a);
++   const a=make('a',(item.source||'Pixabay')+' · '+item.author);a.href=item.url;a.target='_blank';a.rel='noopener noreferrer';copy.append(a);
 +   const actions=make('div');actions.className='actions';
 +   const label=make('small');label.className='listen-status';label.setAttribute('role','status');copy.append(label);
 +   const sample=make('button','Слушать');sample.dataset.listen=item.num;sample.dataset.label='Слушать '+cueTitle(item);sample.setAttribute('aria-label',sample.dataset.label);sample.onclick=()=>void listen(item,sample,label);
 +   const scene=make('button','Сцена');scene.setAttribute('aria-label','Сцена '+cueTitle(item));scene.onclick=()=>void play(item,true);
 +   const choose=make('button');choose.dataset.choice=item.num;choose.dataset.group=g;choose.setAttribute('aria-label','Выбор '+item.num+' · '+item.name);
 +   choose.onclick=()=>{if(choices[g]===item.num)delete choices[g];else choices[g]=item.num;try{localStorage.setItem(key,JSON.stringify(choices));}catch{}paint()};
-+   actions.append(sample,scene,choose);row.append(copy,actions);section.append(row);
++   actions.append(sample);if(g!=='impact')actions.append(scene);actions.append(choose);row.append(copy,actions);section.append(row);
 +  }
 +  root.append(section);
 + }
@@ -7862,12 +7857,357 @@ index 0000000..89f95a3
 + const note=selected.map(i=>sections[i.group]+' — №'+i.num+' «'+i.name+'»').join(' / ');
 + try{await navigator.clipboard.writeText(note);status.textContent='Выбор скопирован.';}catch{status.textContent=note;}
 +};
-+volume.oninput=()=>{video.volume=Number(volume.value)/100;if(bus)bus.gain.setTargetAtTime(video.volume,ctx.currentTime,.015)};
++volume.oninput=()=>{if(bus)bus.gain.setTargetAtTime(Number(volume.value)/100,ctx.currentTime,.015)};
 +$('#tempo').onchange=()=>{if(mode==='scene'&&current?.group==='capture')void play(current)};
 +document.addEventListener('visibilitychange',()=>{if(document.hidden&&current)stop()});
-+video.onended=()=>{if(mode==='scene'&&current)playing.textContent=current.num+' · '+current.name+' · завершено'};
-+try{const res=await fetch('catalog-live-v1.json');if(!res.ok)throw Error();catalog=await res.json();render();}catch{root.textContent='Каталог не загрузился. Обнови страницу.'}
++try{const res=await fetch('catalog-live-v2.json');if(!res.ok)throw Error();catalog=await res.json();render();}catch{root.textContent='Каталог не загрузился. Обнови страницу.'}
 +</script></body></html>
+diff --git a/public/sound-preview/catalog-live-v2.json b/public/sound-preview/catalog-live-v2.json
+new file mode 100644
+index 0000000..dc6b212
+--- /dev/null
++++ b/public/sound-preview/catalog-live-v2.json
+@@ -0,0 +1,149 @@
++[
++  {
++    "id": "348830",
++    "group": "capture",
++    "name": "Мягкий поп ртом · очищенный",
++    "author": "olgaxnoel",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-mouth-pop-soft-asmr-pop-sound-348830/",
++    "num": "01"
++  },
++  {
++    "id": "293341",
++    "group": "capture",
++    "name": "Мыльный пузырёк",
++    "author": "Universfield",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-bubble-pop-02-293341/",
++    "num": "02"
++  },
++  {
++    "id": "383739",
++    "group": "capture",
++    "name": "Мягкий короткий поп",
++    "author": "Virtual_Vibes",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-soft-pop-sound-383739/",
++    "num": "03"
++  },
++  {
++    "id": "508710",
++    "group": "capture",
++    "name": "Приглушённый пузырёк",
++    "author": "cartoon_music",
++    "url": "https://pixabay.com/sound-effects/technology-pop-mouth-bubble-508710/",
++    "num": "04"
++  },
++  {
++    "id": "326182",
++    "group": "shot",
++    "name": "Короткий выстрел",
++    "author": "Universfield",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-cannon-shot-326182/",
++    "num": "05"
++  },
++  {
++    "id": "193247",
++    "group": "shot",
++    "name": "Выстрел с хвостом",
++    "author": "Alex_Jauk",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-cannon-firing-193247/",
++    "num": "06"
++  },
++  {
++    "id": "46402",
++    "group": "launch",
++    "name": "Лёгкий всплеск",
++    "author": "nilbul",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-water-splash-46402/",
++    "num": "07"
++  },
++  {
++    "id": "88904",
++    "group": "launch",
++    "name": "Всплеск с каплей",
++    "author": "jc144940",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-rock-in-water-splash-plop-3-88904/",
++    "num": "08"
++  },
++  {
++    "id": "374843",
++    "group": "launch",
++    "name": "Мягкая вода",
++    "author": "Soumages",
++    "url": "https://pixabay.com/sound-effects/nature-small-water-splash-374843/",
++    "num": "09"
++  },
++  {
++    "id": "90277",
++    "group": "impact",
++    "name": "Дальний гул",
++    "author": "CaCtUs2003 (Freesound)",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-far-off-boom-90277/",
++    "num": "10"
++  },
++  {
++    "num": "11",
++    "id": "276688",
++    "group": "shot",
++    "name": "Плотный короткий удар",
++    "author": "Universfield",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-combat-impact-276688/"
++  },
++  {
++    "num": "12",
++    "id": "161154",
++    "group": "shot",
++    "name": "Низкий киношный удар",
++    "author": "SUBMORITY",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-traimory-hit-low-gun-shot-cinematic-trailer-sound-effects-161154/"
++  },
++  {
++    "num": "13",
++    "id": "89596",
++    "group": "shot",
++    "name": "Выстрел с гулким хвостом",
++    "author": "Kastenfrosch (Freesound)",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-cannonball-89596/"
++  },
++  {
++    "num": "14",
++    "id": "228915",
++    "group": "launch",
++    "name": "Чистый всплеск",
++    "author": "Alex_Jauk",
++    "url": "https://pixabay.com/sound-effects/film-special-effects-splash-sound-228915/"
++  },
++  {
++    "num": "15",
++    "id": "443134",
++    "group": "launch",
++    "name": "Объёмный всплеск",
++    "author": "DRAGON-STUDIO",
++    "url": "https://pixabay.com/sound-effects/nature-wet-splash-sfx-443134/"
++  },
++  {
++    "num": "16",
++    "id": "481789",
++    "group": "launch",
++    "name": "Открытие металлической защёлки",
++    "author": "Crinkem",
++    "source": "Freesound",
++    "url": "https://freesound.org/people/Crinkem/sounds/481789/"
++  },
++  {
++    "num": "17",
++    "id": "481790",
++    "group": "launch",
++    "name": "Сухой металлический «клак»",
++    "author": "Crinkem",
++    "source": "Freesound",
++    "url": "https://freesound.org/people/Crinkem/sounds/481790/"
++  },
++  {
++    "num": "18",
++    "id": "151271",
++    "group": "launch",
++    "name": "Тяжёлый рычаг",
++    "author": "timgormly",
++    "source": "Freesound",
++    "url": "https://freesound.org/people/timgormly/sounds/151271/"
++  }
++]
+diff --git a/public/sound-preview/cues/16.mp4 b/public/sound-preview/cues/16.mp4
+new file mode 100644
+index 0000000000000000000000000000000000000000..35ad227b848886a8754e7b80696bfa96e7fc5832
+GIT binary patch
+literal 3152
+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
+T5-2hBDDVRx1$)3Zf$qNnTi)0J
+
+literal 0
+HcmV?d00001
+
+diff --git a/public/sound-preview/cues/17.mp4 b/public/sound-preview/cues/17.mp4
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5cd055ef5914e1cd9ea97e97291a48a864b269c
+GIT binary patch
+literal 2461
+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
+G<G%rVNQY?v
+
+literal 0
+HcmV?d00001
+
+diff --git a/public/sound-preview/cues/18.mp4 b/public/sound-preview/cues/18.mp4
+new file mode 100644
+index 0000000000000000000000000000000000000000..6d086e15fc5adfb987b91a4fad426fdc3d10d26d
+GIT binary patch
+literal 3776
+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
+Q!Aqzga0%4~?x08i4HMucWB>pF
+
+literal 0
+HcmV?d00001
+
 diff --git a/public/tow-vfx/carrier-roll.webp b/public/tow-vfx/carrier-roll.webp
 new file mode 100644
 index 0000000000000000000000000000000000000000..a232a5b43cfcb39412e59ee68d5072565a74a60e
