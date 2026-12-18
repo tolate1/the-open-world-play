@@ -92,6 +92,9 @@ jobs:
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-mirv-presentation.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-mute-warship-shot.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-boat-audio-lab.diff"
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-lab-impact-scene.diff"
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-lab-impact-scene.diff"
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-lab-impact-scene.diff"
           cp -a online/sound-preview-update/. corresponding-source/public/sound-preview/
           tar -czf site/source.tar.gz -C corresponding-source .
       - name: Read multiplayer connection
@@ -133,6 +136,8 @@ jobs:
           node --import tsx tools/tow-naval-tracer-qa.ts
           node --import tsx tools/tow-match-feedback-qa.ts
           VITE_TOW_RELEASE_ID="${GITHUB_SHA:0:7}" npx vite build --mode sites --base=/the-open-world-play/
+          # The sound lab uses the same build without the external Telegram script.
+          grep -Fv 'src="https://telegram.org/js/telegram-web-app.js"' dist/index.html > dist/sound-preview/match.html
           rm -rf ../site/assets
           cp -a dist/. ../site/
       - uses: actions/upload-pages-artifact@v3

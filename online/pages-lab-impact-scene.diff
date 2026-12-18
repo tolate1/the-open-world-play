@@ -1,0 +1,92 @@
+diff --git a/src/client/main.ts b/src/client/main.ts
+index e9a72b4..4df4476 100644
+--- a/src/client/main.ts
++++ b/src/client/main.ts
+@@ -42,7 +42,7 @@ import { installTheme } from "./theme";
+ 
+ const labParams = new URLSearchParams(location.search);
+ const labScene = labParams.get("audio-lab");
+-if (labScene === "capture" || labScene === "shot" || labScene === "launch" || labScene === "boat") {
++if (labScene === "capture" || labScene === "shot" || labScene === "launch" || labScene === "boat" || labScene === "impact") {
+   const root = document.getElementById("app")!;
+   void import("./audio-lab-match").then(m => m.playAudioLab(root, labScene, labParams.get("tempo") === "slow"));
+ } else {
+diff --git a/src/client/audio-lab-fixture.ts b/src/client/audio-lab-fixture.ts
+index ddc39bb..212efa2 100644
+--- a/src/client/audio-lab-fixture.ts
++++ b/src/client/audio-lab-fixture.ts
+@@ -6,7 +6,7 @@ import type { Intent } from "../core/types";
+ import { stockTerrain } from "./arsenal-stock-scenarios";
+ import * as R from "../core/rules";
+ 
+-export type LabScene = "capture" | "shot" | "launch" | "boat";
++export type LabScene = "capture" | "shot" | "launch" | "boat" | "impact";
+ 
+ export function makeAudioFixture(world: GameMap, scene: LabScene) {
+   const map=stockTerrain(world);
+@@ -45,7 +45,9 @@ export function makeAudioFixture(world: GameMap, scene: LabScene) {
+   sim.owners[2].troops=Math.round(sim.owners[2].cap*.10);
+   let first:Intent[]=[];
+   let focus=front;
+-  if(scene==="capture"){
++  if(scene==="impact"){
++    if(front<0)throw new Error("Unusable impact view");
++  }else if(scene==="capture"){
+     if(front<0)throw new Error("Unusable front");
+     first=[{t:"attack",p:1,tile:front,ratio:.55}];
+   }else if(scene==="boat"){
+diff --git a/src/client/audio-lab-match.ts b/src/client/audio-lab-match.ts
+index 4708e03..3ce095d 100644
+--- a/src/client/audio-lab-match.ts
++++ b/src/client/audio-lab-match.ts
+@@ -1,6 +1,7 @@
+ // Live mini-match for auditioning sounds, using the same Renderer as normal play.
+ import { loadMap } from "./maps";
+ import { Renderer } from "./render";
++import { N_ATOM, NUKE_OUTER } from "../core/rules";
+ import { makeAudioFixture, type LabScene } from "./audio-lab-fixture";
+ import { h } from "./ui";
+ export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolean) {
+@@ -8,7 +9,7 @@ export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolea
+   const canvas=h("canvas",{style:"width:100%;height:100%;display:block;position:absolute;inset:0", "aria-label":"The Open World · игровой рендер"});
+   const score=h("div",{style:"position:absolute;top:8px;left:8px;right:8px;pointer-events:none;display:flex;justify-content:space-between;gap:4px"},
+     h("span",{class:"glass",style:"font-size:12px;padding:4px 8px;border-radius:10px"},"The Open World · тестовый матч"),
+-    h("span",{class:"glass",style:"font-size:12px;padding:4px 8px;border-radius:10px"},scene==="capture"?"Захват":scene==="shot"?"Выстрел":scene==="boat"?"Десантная лодка":"Спуск на воду"));
++    h("span",{class:"glass",style:"font-size:12px;padding:4px 8px;border-radius:10px"},scene==="capture"?"Захват":scene==="shot"?"Выстрел":scene==="boat"?"Десантная лодка":scene==="impact"?"Обычный взрыв":"Спуск на воду"));
+   const status=h("div",{role:"status",style:"position:absolute;bottom:8px;left:8px;font-size:12px;padding:4px 8px;border-radius:10px",class:"glass"},"Загрузка карты…");
+   const frame=h("div",{style:"position:fixed;inset:0;background:#223953"},canvas,score,status);
+   root.append(frame);
+@@ -20,14 +21,21 @@ export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolea
+     r.world.reduceMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
+     const setCamera=()=>{r.resize();r.centerOn(focus, Math.max(2.15,Math.min(4.6,r.vw/(scene==="capture"?92:112))));};
+     setCamera();window.addEventListener("resize",setCamera);
+-    const start=performance.now(), max=scene==="capture"?8000:5900;
++    const start=performance.now(), max=scene==="impact"?8300:scene==="capture"?8000:5900;
+     let lastStep=0, lastSound=-1000, captureSeen=sim.battleCaptureTiles[1]??0, sent=false, shot=false, deployed=false;
+-    const details=scene==="capture"?"Граница · настоящая смена владельца":scene==="shot"?"Фрегат · штатный выстрел":scene==="boat"?"Берег · отправка десантной лодки":"Порт · спуск военного корабля";
++    const details=scene==="capture"?"Граница · настоящая смена владельца":scene==="shot"?"Фрегат · штатный выстрел":scene==="boat"?"Берег · отправка десантной лодки":scene==="impact"?"Карта · тест обычного взрыва":"Порт · спуск военного корабля";
+     status.textContent=details;
+     function draw(now:number){
+       const time=now-start, tick=slow&&scene==="capture"?160:100;
+-      if(time>=650 && !sent){sim.step(first);sent=true;lastStep=time;}
+-      if(sent&&time-lastStep>=tick){sim.step([]);lastStep=time;}
++      const previewImpact=scene==="impact" && time>=650 && !sent;
++      if(previewImpact){
++        // Visual-only, reuse the stock game effect. No game action, damage or launch.
++        r.addFx([{k:"nuke",tile:focus,owner:2,r:NUKE_OUTER[N_ATOM],nk:N_ATOM}]);
++        sent=true;
++      }else if(scene!=="impact"){
++        if(time>=650 && !sent){sim.step(first);sent=true;lastStep=time;}
++        if(sent&&time-lastStep>=tick){sim.step([]);lastStep=time;}
++      }
+       if(sim.fx.length){
+         r.addFx(sim.fx);
+         if(scene==="shot"&&!shot&&sim.fx.some(e=>e.k==="shell"&&e.capture===false)){shot=true;message("audio-lab-cue");}
+@@ -38,6 +46,7 @@ export async function playAudioLab(root:HTMLElement, scene:LabScene, slow:boolea
+       if(scene==="capture"&&count>captureSeen&&time-lastSound>=(slow?590:145)){captureSeen=count;lastSound=time;message("audio-lab-cue");}
+       r.world.tickMs=tick;
+       r.frame(true,false,false);
++      if(previewImpact)message("audio-lab-cue");
+       if(time<max) requestAnimationFrame(draw);
+       else {message("audio-lab-ended");status.textContent=details+" · завершено";}
+     }

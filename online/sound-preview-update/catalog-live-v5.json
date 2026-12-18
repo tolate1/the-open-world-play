@@ -1,0 +1,278 @@
+[
+  {
+    "num": "12A",
+    "id": "161154",
+    "group": "boat",
+    "name": "Низкий киношный удар · тихо",
+    "author": "SUBMORITY",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-traimory-hit-low-gun-shot-cinematic-trailer-sound-effects-161154/",
+    "scene": true,
+    "cue": "cues/12.wav",
+    "gain": 0.25
+  },
+  {
+    "num": "12B",
+    "id": "161154",
+    "group": "launch",
+    "name": "Низкий киношный удар · тихо",
+    "author": "SUBMORITY",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-traimory-hit-low-gun-shot-cinematic-trailer-sound-effects-161154/",
+    "scene": true,
+    "cue": "cues/12.wav",
+    "gain": 0.25
+  },
+  {
+    "num": "C",
+    "id": "188797",
+    "group": "capture",
+    "name": "Мягкий лоп · выбранный C",
+    "author": "qubodup",
+    "source": "Freesound",
+    "url": "https://freesound.org/people/qubodup/sounds/188797/"
+  },
+  {
+    "num": "Игра",
+    "group": "impact",
+    "id": "654171",
+    "url": "https://freesound.org/people/lowpolygon/sounds/654171/",
+    "author": "lowpolygon",
+    "source": "Freesound",
+    "name": "Текущий в игре · Big Explosion",
+    "cue": "../sfx/boom.mp3"
+  },
+  {
+    "id": "326182",
+    "group": "shot",
+    "name": "Короткий выстрел",
+    "author": "Universfield",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-cannon-shot-326182/",
+    "num": "05"
+  },
+  {
+    "id": "193247",
+    "group": "shot",
+    "name": "Выстрел с хвостом",
+    "author": "Alex_Jauk",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-cannon-firing-193247/",
+    "num": "06"
+  },
+  {
+    "id": "46402",
+    "group": "launch",
+    "name": "Лёгкий всплеск",
+    "author": "nilbul",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-water-splash-46402/",
+    "num": "07"
+  },
+  {
+    "id": "88904",
+    "group": "launch",
+    "name": "Всплеск с каплей",
+    "author": "jc144940",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-rock-in-water-splash-plop-3-88904/",
+    "num": "08"
+  },
+  {
+    "id": "374843",
+    "group": "launch",
+    "name": "Мягкая вода",
+    "author": "Soumages",
+    "url": "https://pixabay.com/sound-effects/nature-small-water-splash-374843/",
+    "num": "09"
+  },
+  {
+    "id": "90277",
+    "group": "impact",
+    "name": "Дальний гул",
+    "author": "CaCtUs2003 (Freesound)",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-far-off-boom-90277/",
+    "num": "10"
+  },
+  {
+    "num": "11",
+    "id": "276688",
+    "group": "shot",
+    "name": "Плотный короткий удар",
+    "author": "Universfield",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-combat-impact-276688/"
+  },
+  {
+    "num": "12",
+    "id": "161154",
+    "group": "shot",
+    "name": "Низкий киношный удар",
+    "author": "SUBMORITY",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-traimory-hit-low-gun-shot-cinematic-trailer-sound-effects-161154/"
+  },
+  {
+    "num": "13",
+    "id": "89596",
+    "group": "shot",
+    "name": "Выстрел с гулким хвостом",
+    "author": "Kastenfrosch (Freesound)",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-cannonball-89596/"
+  },
+  {
+    "num": "14",
+    "id": "228915",
+    "group": "launch",
+    "name": "Чистый всплеск",
+    "author": "Alex_Jauk",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-splash-sound-228915/"
+  },
+  {
+    "num": "15",
+    "id": "443134",
+    "group": "launch",
+    "name": "Объёмный всплеск",
+    "author": "DRAGON-STUDIO",
+    "url": "https://pixabay.com/sound-effects/nature-wet-splash-sfx-443134/"
+  },
+  {
+    "num": "16",
+    "id": "481789",
+    "group": "launch",
+    "name": "Открытие металлической защёлки",
+    "author": "Crinkem",
+    "source": "Freesound",
+    "url": "https://freesound.org/people/Crinkem/sounds/481789/"
+  },
+  {
+    "num": "17",
+    "id": "481790",
+    "group": "launch",
+    "name": "Сухой металлический «клак»",
+    "author": "Crinkem",
+    "source": "Freesound",
+    "url": "https://freesound.org/people/Crinkem/sounds/481790/"
+  },
+  {
+    "num": "18",
+    "id": "151271",
+    "group": "launch",
+    "name": "Тяжёлый рычаг",
+    "author": "timgormly",
+    "source": "Freesound",
+    "url": "https://freesound.org/people/timgormly/sounds/151271/"
+  },
+  {
+    "num": "В01",
+    "id": "80398",
+    "name": "Дальний низкий взрыв",
+    "author": "1piemanpie",
+    "group": "impact",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-distant-explosion-80398/",
+    "cue": "cues/impact-80398.mp3"
+  },
+  {
+    "num": "В02",
+    "id": "190430",
+    "name": "Медленный тяжёлый взрыв",
+    "author": "Alex Jauk",
+    "group": "impact",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-slow-explosion-190430/",
+    "cue": "cues/impact-190430.mp3"
+  },
+  {
+    "num": "В03",
+    "id": "472364",
+    "name": "Короткий дальний удар",
+    "author": "DRAGON-STUDIO",
+    "group": "impact",
+    "url": "https://pixabay.com/sound-effects/distant-bang-472364/",
+    "cue": "cues/impact-472364.mp3"
+  },
+  {
+    "num": "В04",
+    "id": "199372",
+    "name": "Дальний взрыв · короткий",
+    "author": "SingularitysMarauder",
+    "group": "impact",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-distant-explosion-199372/",
+    "cue": "cues/impact-199372.mp3"
+  },
+  {
+    "num": "В05",
+    "id": "103563",
+    "name": "Дальний взрыв · длинный хвост",
+    "author": "reznik_Krkovicka",
+    "group": "impact",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-distant-explosion-103563/",
+    "cue": "cues/impact-103563.mp3"
+  },
+  {
+    "num": "В06",
+    "id": "129711",
+    "name": "Взрыв с осыпью",
+    "author": "SoundReality",
+    "group": "impact",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-explosion-129711/",
+    "cue": "cues/impact-129711.mp3"
+  },
+  {
+    "num": "В07",
+    "id": "139689",
+    "name": "A Bomb",
+    "author": "SoundReality",
+    "group": "impact",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-a-bomb-139689/",
+    "cue": "cues/impact-139689.mp3"
+  },
+  {
+    "num": "В08",
+    "id": "481365",
+    "name": "Explosion 2",
+    "author": "Foxwagen",
+    "group": "impact",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-explosion-2-481365/",
+    "cue": "cues/impact-481365.mp3"
+  },
+  {
+    "num": "В09",
+    "id": "386181",
+    "name": "Nuclear Explosion",
+    "author": "DRAGON-STUDIO",
+    "group": "impact",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-nuclear-explosion-386181/",
+    "cue": "cues/impact-386181.mp3"
+  },
+  {
+    "num": "В10",
+    "id": "25317",
+    "name": "Большой дальний взрыв",
+    "author": "Fission9",
+    "group": "impact",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-huge-distant-explosion-25317/",
+    "cue": "cues/impact-25317.mp3"
+  },
+  {
+    "num": "М01",
+    "id": "515258",
+    "name": "Тяжёлый отпор замка",
+    "author": "DRAGON-STUDIO",
+    "group": "boat",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-heavy-door-unlocking-515258/",
+    "cue": "cues/boat-515258.mp3",
+    "scene": true
+  },
+  {
+    "num": "М02",
+    "id": "67274",
+    "name": "Сдвиг защёлки",
+    "author": "freesound_community",
+    "group": "boat",
+    "url": "https://pixabay.com/sound-effects/household-doorslidelatch-67274/",
+    "cue": "cues/boat-67274.mp3",
+    "scene": true
+  },
+  {
+    "num": "М03",
+    "id": "101975",
+    "name": "Щелчок металлического фиксатора",
+    "author": "freesound_community",
+    "group": "boat",
+    "url": "https://pixabay.com/sound-effects/film-special-effects-metal-latch-latching-metallic-101975/",
+    "cue": "cues/boat-101975.mp3",
+    "scene": true
+  }
+]
