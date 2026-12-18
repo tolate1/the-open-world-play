@@ -19,7 +19,7 @@ const make=(name,text)=>{const el=document.createElement(name);if(text)el.textCo
 const key='tow.sound-preview.pixabay.v1';
 let choices={capture:'C',impact:'10'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
 choices.capture='C';
-let catalog=[], current, mode, serial=0, ctx, bus, clip, opening, flight, flightTimer, voices = new Set(), cache=new Map(), activeListen, activeStatus;
+let catalog=[], current, mode, serial=0, ctx, bus, clip, opening, flight, flightTimer, syncStarted, voices = new Set(), cache=new Map(), activeListen, activeStatus;
 const cueTitle=item=>item.num+' · '+item.name;
 function clearCard(){
  if(activeListen){activeListen.textContent='Слушать';activeListen.setAttribute('aria-label',activeListen.dataset.label);}
@@ -41,7 +41,7 @@ function loadCue(item){
  }
  return cache.get(item.num);
 }
-function speak(buffer,offset=0,duration,gain=1){
+function speak(buffer,offset=0,duration,gain=1,when=0){
  const n=ctx.createBufferSource();n.buffer=buffer;voices.add(n);
  const gate=ctx.createGain();gate.gain.value=gain;n.connect(gate).connect(bus);
  if(duration!==undefined){
@@ -50,7 +50,7 @@ function speak(buffer,offset=0,duration,gain=1){
   gate.gain.linearRampToValueAtTime(0,ctx.currentTime+duration);
  }
  n.onended=()=>{voices.delete(n);n.disconnect();gate.disconnect()};
- if(duration===undefined)n.start();else n.start(0,offset,duration);
+ if(duration===undefined)n.start(when,offset);else n.start(when,offset,duration);
  return n;
 }
 async function listen(item,button,label){
@@ -67,8 +67,22 @@ async function listen(item,button,label){
  }catch{if(request===serial){clearCard();mode=current=undefined;label.textContent='Не удалось воспроизвести.';}}
 }
 const IMPACT_START=4.21, IMPACT_DURATION=1.7;
+// V01 decoded waveform: the main transient begins at 4.372 s.
+const LOW_IMPACT_MARK=4.372, LOW_IMPACT_GAIN=.68;
+const isSynced=item=>item.group==='impact'&&item.num==='В01';
+function syncImpactPreview(){
+ if(syncStarted||!clip||!match.contentWindow)return;
+ syncStarted=true;
+ const when=ctx.currentTime+.12;
+ const out=ctx.getOutputTimestamp?.();
+ const marker=out?.performanceTime>0 && out?.contextTime>0
+  ? out.performanceTime+(when+LOW_IMPACT_MARK-out.contextTime)*1000
+  : performance.now()+(when-ctx.currentTime+LOW_IMPACT_MARK+(ctx.outputLatency||ctx.baseLatency||0))*1000;
+ speak(clip,0,undefined,LOW_IMPACT_GAIN,when);
+ match.contentWindow.postMessage({kind:'sound-preview-sync',run:String(serial),marker:performance.timeOrigin+marker},location.origin);
+}
 function playCue(item,buffer){
- const gain=item.gain??1;
+ const gain=isSynced(item)?LOW_IMPACT_GAIN:(item.gain??1);
  return item.num==='10'?speak(buffer,IMPACT_START,IMPACT_DURATION,gain):speak(buffer,0,undefined,gain);
 }
 function stockCue(file){
@@ -80,7 +94,7 @@ function stockCue(file){
  return cache.get(id);
 }
 function silence(){
- clearTimeout(flightTimer);opening=flight=undefined;
+ clearTimeout(flightTimer);opening=flight=undefined;syncStarted=false;
  for(const n of voices){try{n.stop()}catch{}}
  voices.clear();
  if(!match.hidden || match.hasAttribute('src')){
@@ -103,14 +117,18 @@ async function play(item,reveal=false){
   target.searchParams.set('audio-lab',item.group);
   target.searchParams.set('tempo',$('input[name=tempo]:checked').value);
   target.searchParams.set('run',String(request));
-  target.searchParams.set('lab-v','6');
+  target.searchParams.set('lab-v','7');
+  if(isSynced(item))target.searchParams.set('sync-preview','1');
   match.hidden=false;match.src=target.href;
  }catch{if(request===serial)playing.textContent='Не удалось загрузить звук. Можно открыть источник.';}
 }
 addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==match.contentWindow||mode!=='scene'||!current||e.data?.scene!==current.group||String(e.data?.run)!==String(serial))return;
  const label=current.num+' · '+current.name;
- if(e.data.kind==='audio-lab-ready')playing.textContent=label+' · настоящий тестовый матч';
+ if(e.data.kind==='audio-lab-ready'){
+  playing.textContent=label+(isSynced(current)?' · нарастает гул':' · настоящий тестовый матч');
+  if(isSynced(current))syncImpactPreview();
+ }
  if(e.data.kind==='audio-lab-ended')playing.textContent=label+' · сцена завершена';
  if(e.data.kind==='audio-lab-error')playing.textContent='Не удалось загрузить карту тестового матча.';
  if(e.data.kind==='audio-lab-hatch'&&opening&&flight){
@@ -119,7 +137,8 @@ addEventListener('message',e=>{
  }
  if(e.data.kind==='audio-lab-cue'&&clip&&ctx&&bus){
   playing.dataset.cues=String(Number(playing.dataset.cues||0)+1);
-  playCue(current,clip);
+  if(isSynced(current))playing.textContent=label+' · удар по вспышке';
+  else playCue(current,clip);
  }
 });
 function paint(){
@@ -133,7 +152,7 @@ function paint(){
 function render(){
  for(const [g,title] of Object.entries(sections)){
   const section=make('section');section.append(make('h2',title));
-  if(g==='impact')section.append(make('p','Сверху текущий звук игры. «Сцена» показывает открытие шахты, полёт и взрыв. Меняется только звук взрыва. Без MIRV.'));
+  if(g==='impact')section.append(make('p','Сверху текущий звук игры. «Сцена» показывает открытие шахты, полёт и взрыв. У В01 гул начинается заранее, а основной удар совпадает со вспышкой. Без MIRV.'));
   if(g==='shot')section.append(make('p','Выстрел корабля в матчах сейчас беззвучный. Здесь остались прежние звуки для сравнения.'));
   for(const item of catalog.filter(i=>i.group===g)){
    const row=make('article'), copy=make('div');copy.className='item-copy';copy.append(make('b',item.num+' · '+item.name));
