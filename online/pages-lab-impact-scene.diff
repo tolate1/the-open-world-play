@@ -389,3 +389,58 @@ index a80efc7..d020dcd 100644
          }
          const n = big ? 70 : 10;
          for (let i = 0; i < n; i++) {
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -313,11 +313,14 @@
+     }
+     const sim = this.s.sim;
+     const prevPhase = sim.phase;
+-    const hadCapital = sim.owners[this.s.me]?.spawned;
++    const previousCapital = sim.owners[this.s.me]?.spawnTile;
+     this.s.pump(now);
+     syncMirvFlight(!this.s.paused && sim.phase==="playing" &&
+       sim.units.some(u=>!u.dead && u.kind===R.U_NUKE && u.nk===R.N_MIRV && u.owner===this.s.me));
+-    if (prevPhase === "spawn" && !hadCapital && sim.owners[this.s.me]?.spawned) sfx("capital");
++    const capital = sim.owners[this.s.me];
++    if (prevPhase === "spawn" && !this.spectating && capital?.spawned &&
++        capital.spawnTile !== previousCapital &&
++        (!(this.s instanceof NetSession) || sim.tick > this.s.replayThrough)) sfx("capital");
+     tectonicRumble(!!sim.pangaeaMotion?.terrain && sim.pangaeaRemainingMs > 0 && !this.s.paused && sim.phase === "playing");
+     if (sim.phase === "playing") this.testMenu?.advance(now);
+     if (this.campaignIntro) {
+@@ -2282,8 +2285,9 @@
+       rows.push(h("div", { class: "hc-act" + (pl.ok ? "" : " no") }, pl.ok ? t("build_here") : t("m_build_" + pl.reason)));
+     } else if (sim.phase === "spawn") {
+       if (owner === 0) {
++        const neighborRadius = 45 * 1.5;
+         let near = 0;
+-        for (const o of sim.owners) if (o.spawned && o.spawnTile >= 0 && o.id !== me && sim.map.dist2(o.spawnTile, tile) < 45 * 45) near++;
++        for (const o of sim.owners) if (o.spawned && o.spawnTile >= 0 && o.id !== me && sim.map.dist2(o.spawnTile, tile) <= neighborRadius ** 2) near++;
+         rows.push(h("div", { class: "hc-head" }, h("span", null, `${t("hover_open_land")} · ${this.terrName(tile)}`)));
+         const risk = near >= 5 ? "crowded" : near >= 2 ? "contested" : "quiet";
+         rows.push(h("div", { class: "hc-nearby", "data-risk": risk }, h("span", null, t("hover_neighbors")),
+--- a/src/client/match-hud-zones.css
++++ b/src/client/match-hud-zones.css
+@@ -406,17 +406,17 @@
+ :root .game .match-header > .spawnbar {
+   --spawn-accent: #ffdb83;
+   pointer-events: none;
+-  gap: 9px;
+-  min-height: 56px;
+-  padding: 8px 14px;
++  gap: 12px;
++  min-height: 66px;
++  padding: 10px clamp(12px, 1.35vw, 22px);
+   border-radius: 15px;
+ }
+ :root[data-theme="light"] .game .match-header > .spawnbar { --spawn-accent: var(--warning); }
+ :root .game .match-header > .spawnbar .spawn-message { min-width: 0; }
+-:root .game .match-header > .spawnbar .spawn-message b { font-size: clamp(16px, 1.05vw, 20px); line-height: 1.14; letter-spacing: .025em; }
++:root .game .match-header > .spawnbar .spawn-message b { font-size: clamp(18px, 1.65vw, 24px); line-height: 1.14; letter-spacing: .015em; }
+ :root .game .match-header > .spawnbar .spawn-subtitle {
+   color: var(--match-glass-secondary, var(--text-secondary));
+-  font-size: clamp(13px, .84vw, 15px); line-height: 1.25; margin-top: 3px;
++  font-size: clamp(13px, 1.05vw, 16px); line-height: 1.25; margin-top: 4px;
+ }
+ :root .game .match-header > .spawnbar .ring {
+   width: 37px; height: 37px; border: 0; flex: 0 0 37px; color: var(--spawn-accent);
