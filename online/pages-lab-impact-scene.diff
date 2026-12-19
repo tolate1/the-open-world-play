@@ -4413,3 +4413,256 @@ index a80efc7..d020dcd 100644
        } else if (b.kind === "rift") {
          keep.push(b);
          const base = b.r * v.scale;
+--- /dev/null
++++ b/src/client/gfx/factory-road-reference.ts
+@@ -0,0 +1,97 @@
++import type { GameMap } from "../../core/map";
++
++type Point = readonly [x: number, y: number];
++type Leg = { from: Point; to: Point; length: number; angle: number };
++type Route = { points: Point[]; legs: Leg[]; length: number; lowTile: number };
++
++function makeRoute(points: Point[], lowTile: number): Route {
++  const legs: Leg[] = [];
++  let length = 0;
++  for (let i = 1; i < points.length; i++) {
++    const from = points[i - 1], to = points[i];
++    const dx = to[0] - from[0], dy = to[1] - from[1];
++    const leg = Math.hypot(dx, dy);
++    if (!leg) continue;
++    legs.push({ from, to, length: leg, angle: Math.atan2(dy, dx) });
++    length += leg;
++  }
++  return { points, legs, length, lowTile };
++}
++
++function waterTiles(map: GameMap, points: Point[], stop = Infinity): number {
++  let count = 0;
++  for (let i = 1; i < points.length; i++) {
++    const [x, y] = points[i - 1], dx = points[i][0] - x, dy = points[i][1] - y;
++    const steps = Math.max(Math.abs(dx), Math.abs(dy));
++    if (!steps) continue;
++    for (let j = i === 1 ? 0 : 1; j <= steps; j++) {
++      const key = map.tile(Math.floor(x + dx * j / steps), Math.floor(y + dy * j / steps));
++      if (!map.land[key] && ++count > stop) return count;
++    }
++  }
++  return count;
++}
++
++/** One picture per rail edge. The Sim keeps the original straight path and travel time. */
++export class FactoryRoads {
++  private map?: GameMap;
++  private readonly paths = new Map<number, Route>();
++
++  route(map: GameMap, a: number, b: number): Route {
++    if (map !== this.map) {
++      this.map = map;
++      this.paths.clear();
++    }
++    const lo = Math.min(a, b), hi = Math.max(a, b);
++    const key = lo * map.N + hi;
++    const cached = this.paths.get(key);
++    if (cached) return cached;
++    const from: Point = [map.x(lo) + .5, map.y(lo) + .5], to: Point = [map.x(hi) + .5, map.y(hi) + .5];
++    const [x0, y0] = from, [x1, y1] = to;
++    let points = [from, to];
++    if (Math.min(Math.abs(x1 - x0), Math.abs(y1 - y0)) >= 3) {
++      const verticalFirst: Point[] = [from, [x0, y1], to];
++      const horizontalFirst: Point[] = [from, [x1, y0], to];
++      const vertical = Math.abs(y1 - y0) > Math.abs(x1 - x0);
++      // Keep the first leg on the major axis where either elbow works, and try two
++      // centered alternatives rather than routing a new corner through water.
++      const mx = Math.floor((x0 + x1) / 2) + .5, my = Math.floor((y0 + y1) / 2) + .5;
++      const candidates: Point[][] = [
++        vertical ? verticalFirst : horizontalFirst,
++        vertical ? horizontalFirst : verticalFirst,
++        [from, [mx, y0], [mx, y1], to],
++        [from, [x0, my], [x1, my], to],
++      ];
++      const directWater = waterTiles(map, points);
++      let best = directWater + 1;
++      for (const path of candidates) {
++        const wet = waterTiles(map, path, best - 1);
++        if (wet < best) {
++          points = path;
++          best = wet;
++          if (best === 0) break;
++        }
++      }
++    }
++    const route = makeRoute(points, lo);
++    if (this.paths.size >= 4096) this.paths.delete(this.paths.keys().next().value!);
++    this.paths.set(key, route);
++    return route;
++  }
++}
++
++export function rideFactoryRoad(route: Route, fromTile: number, progress: number): [number, number, number] {
++  const reversed = fromTile !== route.lowTile;
++  const at = Math.max(0, Math.min(1, reversed ? 1 - progress : progress));
++  let distance = at * route.length;
++  for (let i = 0; i < route.legs.length; i++) {
++    const leg = route.legs[i];
++    if (distance <= leg.length || i === route.legs.length - 1) {
++      const f = Math.min(1, distance / leg.length);
++      return [leg.from[0] + (leg.to[0] - leg.from[0]) * f, leg.from[1] + (leg.to[1] - leg.from[1]) * f,
++        leg.angle + (reversed ? Math.PI : 0)];
++    }
++    distance -= leg.length;
++  }
++  return [...route.points[0], 0];
++}
+--- a/src/client/gfx/factory-roads.ts
++++ b/src/client/gfx/factory-roads.ts
+@@ -2,6 +2,7 @@
+ import { RAIL_MAX, S_FACTORY } from "../../core/rules";
+ import type { Sim, Structure } from "../../core/sim";
+ import { buildingNetworkGeometry, buildingNetworkPath } from "./building-network";
++import { FactoryRoads as ReferenceFactoryRoads } from "./factory-road-reference";
+ import type { View } from "./world";
+ 
+ type Point = readonly [number, number];
+@@ -18,6 +19,7 @@
+ 
+ /** Visual infrastructure only. It must not create simulation trade links or alter earnings. */
+ export class FactoryRoads {
++  private readonly reference = new ReferenceFactoryRoads();
+   private cache = new Map<string, Cache>();
+   private routes = new Map<string, Road>();
+   private budget = 0;
+@@ -31,6 +33,25 @@
+     return !node.dead && node.activeTick <= sim.tick && sim.owner[node.tile] === node.owner && !sim.flooded[node.tile];
+   }
+ 
++  private referenceRoute(sim: Sim, a: Structure, b: Structure, strict: boolean): Route | undefined {
++    const reference = this.reference.route(sim.map, a.tile, b.tile);
++    const points = a.tile === reference.lowTile ? reference.points : [...reference.points].reverse();
++    const distance = [0];
++    const guard = new Set<number>();
++    for (let i=1;i<points.length;i++) {
++      const [x,y] = points[i-1], dx = points[i][0]-x, dy = points[i][1]-y;
++      distance.push(distance[i-1]+Math.hypot(dx,dy));
++      if (!strict) continue;
++      const steps = Math.max(Math.abs(dx),Math.abs(dy),1);
++      for (let j=0;j<=steps;j++) {
++        const tile = sim.map.tile(Math.floor(x+dx*j/steps),Math.floor(y+dy*j/steps));
++        if (!sim.map.land[tile] || sim.owner[tile] !== a.owner || sim.flooded[tile]) return;
++        guard.add(tile);
++      }
++    }
++    return {points,distance,guard:[...guard]};
++  }
++
+   private route(sim: Sim, a: Structure, b: Structure): Route | undefined {
+     if (a.owner !== b.owner) return;
+     const k = `${a.sid}:${a.tile}:${b.sid}:${b.tile}:${a.owner}`;
+@@ -46,8 +67,11 @@
+     }
+     if (this.budget <= 0) { this.needsWork = true; return; }
+     this.budget--;
+-    const cells = buildingNetworkPath(sim, a.tile, b.tile, a.owner);
+-    const route = cells && buildingNetworkGeometry(sim, a.owner, cells);
++    let route = this.referenceRoute(sim,a,b,true);
++    if (!route) {
++      const cells = buildingNetworkPath(sim, a.tile, b.tile, a.owner);
++      route = cells && buildingNetworkGeometry(sim, a.owner, cells);
++    }
+     this.cache.set(k, { route, checked: sim.tick, lastUsed: sim.tick, retry: route ? 0 : sim.tick + 12 });
+     return route;
+   }
+@@ -81,7 +105,7 @@
+     for (const { a, b } of sim.rails) {
+       const from = sim.structById.get(a), to = sim.structById.get(b);
+       if (!from || !to || (!visible(from) && !visible(to)) || !this.active(sim,from) || !this.active(sim,to)) continue;
+-      const road = { a:from, b:to, trade:true, route:this.route(sim,from,to) };
++      const road = { a:from, b:to, trade:true, route:this.route(sim,from,to) ?? this.referenceRoute(sim,from,to,false) };
+       this.roads.push(road);
+       this.routes.set(key(a,b),road);
+     }
+@@ -113,7 +137,7 @@
+     }
+   }
+ 
+-  draw(ctx: CanvasRenderingContext2D, sim: Sim, v: View, time: number): void {
++  draw(ctx: CanvasRenderingContext2D, sim: Sim, v: View, time: number, me: number): void {
+     if (v.scale < .6) return;
+     const viewKey = [v.cx,v.cy,v.vw/v.scale,v.vh/v.scale].map(n => Math.floor(n/36)).join(",");
+     if (this.queriedAt !== sim.tick || viewKey !== this.viewKey || this.terrain !== sim.map || this.needsWork) {
+@@ -122,7 +146,10 @@
+     }
+     if (this.roads.length === 0) return;
+     ctx.save();
+-    ctx.lineJoin = ctx.lineCap = "round";
++    ctx.lineCap = "butt";
++    ctx.lineJoin = "miter";
++    const width = Math.max(1.25,Math.min(2.65,.88+v.scale*.45));
++    const tint = (channel:number) => Math.round(channel*.61+13);
+     const pointsFor = (road:Road): readonly Point[] => {
+       const xy = (s: Structure): Point => [sim.map.x(s.tile)+.5,sim.map.y(s.tile)+.5];
+       return road.route?.points ?? [xy(road.a),xy(road.b)];
+@@ -133,36 +160,35 @@
+         if (i===0) ctx.moveTo(sx,sy); else ctx.lineTo(sx,sy);
+       }
+     };
+-    for (const trade of [false,true]) {
++    for (const road of this.roads) {
++      const points = pointsFor(road);
++      const factory = road.a.kind === S_FACTORY ? road.a : road.b;
++      const mine = factory.owner === me;
++      const [r,g,b] = sim.owners[factory.owner].color;
+       ctx.beginPath();
+-      for (const road of this.roads) {
+-        if (road.trade !== trade) continue;
+-        trace(pointsFor(road));
+-      }
+-      // Dark road bed and continuous pale center instead of the legacy dashed overlay.
+-      ctx.strokeStyle = trade ? "#302c27c2" : "#453724aa";
+-      ctx.lineWidth = Math.max(.85,v.scale*(trade?1.18:.82));
+-      ctx.stroke();
+-      ctx.strokeStyle = trade ? "#c9b391db" : "#dcb470db";
+-      ctx.lineWidth = Math.max(.43,v.scale*(trade?.53:.36));
++      trace(points);
++      if (mine) {
++        ctx.strokeStyle = "rgba(28,32,38,.32)";
++        ctx.lineWidth = width+.8;
++        ctx.stroke();
++      }
++      ctx.strokeStyle = mine ? "rgba(246,248,245,.92)" : `rgba(${tint(r)},${tint(g)},${tint(b)},.90)`;
++      ctx.lineWidth = width;
+       ctx.stroke();
+-    }
+-    for (const road of this.roads) {
+       if (!road.trade) continue;
+       const finish = finishFor("rail",sim.owners[road.a.owner]?.loadout?.rail);
+       if (!finish) continue;
+-      const points = pointsFor(road);
+       if (finish.rgb) {
+         const gradient = ctx.createLinearGradient(...v.toScreen(...points[0]),...v.toScreen(...points[points.length-1]));
+         for (const stop of [0,.33,.66,1]) gradient.addColorStop(stop,finishColor(finish,time,stop,.85));
+         ctx.strokeStyle = gradient;
+       } else ctx.strokeStyle = finishColor(finish,time,0,.8);
+-      ctx.lineWidth = Math.max(.45,v.scale*.43);
+-      ctx.setLineDash([Math.max(1.6,v.scale*.82),Math.max(2.4,v.scale*1.14)]);
++      ctx.lineWidth = width*.68;
++      ctx.setLineDash([width*1.4,width*2.1]);
+       ctx.lineDashOffset = -time*12;
+-      ctx.beginPath();
+-      trace(points);
+       ctx.stroke();
++      ctx.setLineDash([]);
++      ctx.lineDashOffset = 0;
+     }
+     ctx.restore();
+   }
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1043,7 +1043,7 @@
+   private factoryRoads = new FactoryRoads();
+ 
+   drawRails(ctx: CanvasRenderingContext2D, v: View): void {
+-    this.factoryRoads.draw(ctx, this.sim, v, this.reduceMotion ? 0 : this.t);
++    this.factoryRoads.draw(ctx, this.sim, v, this.reduceMotion ? 0 : this.t, this.me);
+   }
+ 
+   drawUnits(ctx: CanvasRenderingContext2D, v: View, alpha: number, selected: number): void {
