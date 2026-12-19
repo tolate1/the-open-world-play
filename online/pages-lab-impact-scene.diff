@@ -2247,3 +2247,113 @@ index a80efc7..d020dcd 100644
    /** Shell tracers in flight (drawn from bursts scheduled by "shell"). */
    drawFlash(ctx: CanvasRenderingContext2D, w: number, h: number): void {
      if (this.flash <= 0.01) return;
+--- a/src/client/world-relief-atlas.ts
++++ b/src/client/world-relief-atlas.ts
+@@ -25,6 +25,29 @@
+   return overview.ready ? overview.image : undefined;
+ }
+ 
++/** Anchor every high-detail coast to the exact land/water tile edge. The atlas
++ * intentionally has a smoothed shore; the authoritative tile colours replace
++ * that fringe on both sides, without throwing away detail inland. */
++export function worldReliefShore(bytes: Uint8Array, colors: Uint32Array, width: number, height: number): HTMLCanvasElement {
++  const shore = document.createElement("canvas");
++  shore.width = width;
++  shore.height = height;
++  const ctx = shore.getContext("2d")!;
++  const image = ctx.createImageData(width, height);
++  const out = new Uint32Array(image.data.buffer);
++  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
++    const t = y * width + x;
++    const left = x > 0 ? t - 1 : t, right = x + 1 < width ? t + 1 : t;
++    const up = y > 0 ? -width : 0, down = y + 1 < height ? width : 0;
++    const b = bytes[t];
++    if (((b ^ bytes[left]) | (b ^ bytes[right]) |
++         (b ^ bytes[left + up]) | (b ^ bytes[t + up]) | (b ^ bytes[right + up]) |
++         (b ^ bytes[left + down]) | (b ^ bytes[t + down]) | (b ^ bytes[right + down])) & 0x80) out[t] = colors[t];
++  }
++  ctx.putImageData(image, 0, 0);
++  return shore;
++}
++
+ export function paintWorldRelief(
+   ctx: CanvasRenderingContext2D,
+   overview: HTMLImageElement,
+@@ -34,19 +57,27 @@
+   height: number,
+   detail: boolean,
+   now: number,
++  shore: HTMLCanvasElement,
++  crisp: boolean,
+ ): void {
++  const smoothing = ctx.imageSmoothingEnabled;
++  if (crisp) ctx.imageSmoothingEnabled = false;
+   ctx.drawImage(overview, 0, 0, 2000, 1000);
+-  if (!detail) return;
+-  const opacity = ctx.globalAlpha;
+-  for (let i = 0; i < 4; i++) {
+-    // At close zoom only request the visible quadrants. Each has a 2-cell bleed.
+-    const left = Math.max(0, i % 2 * 1000 - 2), right = Math.min(2000, (i % 2 + 1) * 1000 + 2);
+-    const top = Math.max(0, (i >> 1) * 500 - 2), bottom = Math.min(1000, ((i >> 1) + 1) * 500 + 2);
+-    if (left > x + width || top > y + height || right < x || bottom < y) continue;
+-    const slot = texture(`world-detail-${i}.webp`);
+-    if (!slot.ready) continue;
+-    ctx.globalAlpha = opacity * Math.max(0, Math.min(1, (now - slot.loadedAt) / 160));
+-    ctx.drawImage(slot.image, left, top, right - left, bottom - top);
++  if (detail) {
++    const opacity = ctx.globalAlpha;
++    for (let i = 0; i < 4; i++) {
++      // At close zoom only request the visible quadrants. Each has a 2-cell bleed.
++      const left = Math.max(0, i % 2 * 1000 - 2), right = Math.min(2000, (i % 2 + 1) * 1000 + 2);
++      const top = Math.max(0, (i >> 1) * 500 - 2), bottom = Math.min(1000, ((i >> 1) + 1) * 500 + 2);
++      if (left > x + width || top > y + height || right < x || bottom < y) continue;
++      const slot = texture(`world-detail-${i}.webp`);
++      if (!slot.ready) continue;
++      ctx.globalAlpha = opacity * Math.max(0, Math.min(1, (now - slot.loadedAt) / 160));
++      ctx.drawImage(slot.image, left, top, right - left, bottom - top);
++    }
++    ctx.globalAlpha = opacity;
+   }
+-  ctx.globalAlpha = opacity;
++  ctx.imageSmoothingEnabled = false;
++  ctx.drawImage(shore, 0, 0);
++  ctx.imageSmoothingEnabled = smoothing;
+ }
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -4,7 +4,7 @@
+ import { IMPACT_CAMERA_MS, impactKick } from "./impact-camera";
+ import { mapArtScale } from "./gfx/sprites";
+ import { paintWorldTerrain } from "./world-terrain-paint";
+-import { paintWorldRelief, worldReliefOverview } from "./world-relief-atlas";
++import { paintWorldRelief, worldReliefOverview, worldReliefShore } from "./world-relief-atlas";
+ import { drawCampaignRivers, type CampaignVictoryMap } from "./campaign-victory-map";
+ import { localTerritoryInk, localTerritoryPixel, territoryPixel } from "./standard-territory-ink";
+ import { paintEloBadge } from "./elo-badge";
+@@ -139,6 +139,7 @@
+   private flagImgs = new Map<string, HTMLImageElement>();
+   private readonly reliefSource?: Uint8Array;
+   private reliefOverview?: HTMLImageElement;
++  private reliefShore?: HTMLCanvasElement;
+   private captureRewards: { tile: number; amount: string; at: number }[] = [];
+ 
+   constructor(canvas: HTMLCanvasElement, sim: Sim, themeId: string, me: number, private readonly maxDpr = 2,
+@@ -917,7 +918,8 @@
+     }
+     if (!this.pangaea?.draw(ctx)) {
+       if (this.reliefOverview) {
+-        paintWorldRelief(ctx, this.reliefOverview, -left/s, -top/s, vw/s, vh/s, s >= 2.35 && this.maxDpr >= 2, now);
++        this.reliefShore ??= worldReliefShore(this.terrainBytes, this.paintedRelief, this.sim.W, this.sim.map.H);
++        paintWorldRelief(ctx, this.reliefOverview, -left/s, -top/s, vw/s, vh/s, s >= 2.35 && this.maxDpr >= 2, now, this.reliefShore!, s >= 2.35);
+       } else ctx.drawImage(terrain, -padX, -padY, terrainWidth, terrainHeight);
+       const shore = this.shoreFade;
+       if (shore && !this.world.reduceMotion) {
+@@ -958,7 +960,7 @@
+       if (this.opticOf.some(Boolean)) (this.optics ??= new LandOpticsRenderer()).draw(ctx, this.sim, this.opticOf, view, now, reduced, sample => {
+         sample.imageSmoothingEnabled = true;
+         if (this.reliefOverview) {
+-          paintWorldRelief(sample, this.reliefOverview, -left/s, -top/s, vw/s, vh/s, s >= 2.35 && this.maxDpr >= 2, now);
++          paintWorldRelief(sample, this.reliefOverview, -left/s, -top/s, vw/s, vh/s, s >= 2.35 && this.maxDpr >= 2, now, this.reliefShore!, s >= 2.35);
+         } else sample.drawImage(terrain, -padX, -padY, terrainWidth, terrainHeight);
+         sample.imageSmoothingEnabled = campaign;
+         sample.drawImage(this.terr, 0, 0);
