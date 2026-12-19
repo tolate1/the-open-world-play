@@ -2,7 +2,7 @@ name: Publish browser game
 on:
   push:
     branches: [main]
-    paths: ['release/**', 'online/pages-*', 'online/sound-preview-update/**', '.github/workflows/pages.yml']
+    paths: ['release/**', 'online/pages-*', 'online/sound-preview-update/**', 'online/sound-studio/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -94,6 +94,8 @@ jobs:
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-boat-audio-lab.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-lab-impact-scene.diff"
           cp -a online/sound-preview-update/. corresponding-source/public/sound-preview/
+          mkdir -p corresponding-source/public/sound-studio
+          cp -a online/sound-studio/. corresponding-source/public/sound-studio/
           tar -czf site/source.tar.gz -C corresponding-source .
       - name: Read multiplayer connection
         id: multiplayer

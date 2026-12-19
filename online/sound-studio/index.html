@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101116">
+<title>Студия звука · The Open World</title>
+<style>
+:root{color-scheme:dark;--base:#101116;--surface:#181a21;--raised:#21242d;--stroke:#30343f;--ink:#f3f5fb;--mute:#a9afbf;--accent:#c0f1b3;--accent-ink:#192819;font:16px/1.45 "SF Pro Rounded","SF Pro Display",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}*{box-sizing:border-box}body{margin:0;background:var(--base);color:var(--ink)}button,a,input{font:inherit}button{color:inherit;cursor:pointer}button:disabled{cursor:default;opacity:.5}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:hover:not(:disabled){filter:brightness(1.14)}a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}[hidden]{display:none!important}.wrap{max-width:1260px;margin:auto;padding-inline:clamp(16px,4.2vw,58px)}header{border-bottom:1px solid var(--stroke)}.top{display:flex;justify-content:space-between;align-items:center;min-height:67px;gap:16px}.brand{display:flex;align-items:center;gap:10px;font-size:.81rem;font-weight:780;letter-spacing:.07em}.brand i{display:grid;place-items:center;width:34px;height:34px;border-radius:12px;background:var(--accent);color:var(--accent-ink)}svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}.topnav{display:flex;align-items:center;gap:18px;color:var(--mute);font-size:.84rem}.hero{padding-block:clamp(28px,5vw,63px) 25px}.hero h1{font-size:clamp(2.4rem,5.1vw,4.5rem);line-height:1;letter-spacing:-.06em;margin:0 0 14px}.hero p{margin:0;color:var(--mute);font-size:clamp(.94rem,1.4vw,1.08rem)}.layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:start;gap:18px;padding-bottom:45px}.panel{min-width:0;background:var(--surface);border:1px solid var(--stroke);border-radius:24px;padding:22px}.lib-head,.now-head,.scene-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.lib-head h2,.scene-head h2{margin:0;font-size:1.2rem;letter-spacing:-.02em}.count,.badge{font-size:.76rem;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}.search{display:flex;gap:10px;align-items:center;margin-top:17px;padding:0 13px;border:1px solid var(--stroke);border-radius:13px;background:var(--base);color:var(--mute)}.search:focus-within{border-color:var(--accent)}.search input{padding:10px 0;width:100%;border:0;background:none;color:var(--ink);outline:0}.search input:focus-visible{outline:0}.groups{display:flex;gap:6px;margin-top:12px}.groups button{padding:5px 10px}.filters{display:flex;gap:7px;overflow:auto;scrollbar-width:thin;margin-block:12px 9px;padding:3px 2px 6px}.chip,.small{border:1px solid var(--stroke);border-radius:11px;background:var(--raised);font-size:.8rem;font-weight:670;padding:7px 12px;white-space:nowrap}.chip[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:transparent}.items{list-style:none;padding:0;margin:0;max-height:58vh;overflow:auto;scrollbar-width:thin}.items li{display:flex;gap:6px;border-bottom:1px solid var(--stroke);padding:3px 0}.items li:last-child{border:0}.items li.active{border-radius:12px;background:var(--raised)}.item{flex:1;min-width:0;text-align:left;background:none;border:0;border-radius:10px;padding:9px 10px}.item strong,.item span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.item strong{font-size:.92rem}.item span{color:var(--mute);font-size:.8rem}.row-play,.icon{width:44px;height:44px;display:grid;place-items:center;align-self:center;border:1px solid var(--stroke);border-radius:100%;background:var(--raised);flex:none}.row-play{border:0;background:none;margin-right:3px}.active .row-play{color:var(--accent)}.empty{color:var(--mute);padding:16px 3px;margin:0}.right{display:grid;gap:16px;position:sticky;top:15px}.badge{display:flex;gap:7px;align-items:center}.badge:before{content:"";width:7px;height:7px;border-radius:8px;background:var(--accent)}.now-title{margin:10px 0 1px;font-size:clamp(1.4rem,3vw,2.1rem);letter-spacing:-.04em;line-height:1.15;overflow-wrap:anywhere}.sub{color:var(--mute);margin:7px 0 0;font-size:.87rem}.mode{display:flex;gap:5px;margin:16px 0 17px;border-radius:13px;background:var(--base);border:1px solid var(--stroke);padding:4px}.mode button{flex:1;border:0;border-radius:9px;padding:7px;background:transparent;font-size:.85rem;font-weight:680;min-width:0}.mode button[aria-pressed=true]{background:var(--raised)}.range{width:100%;margin:1px 0;accent-color:var(--accent)}.times{display:flex;justify-content:space-between;color:var(--mute);font-size:.77rem;font-variant-numeric:tabular-nums;margin-top:1px}.keyhint{font-size:.75rem;color:var(--mute);margin:0}.transport{display:flex;align-items:center;justify-content:flex-start;gap:9px;margin-top:12px}.transport .primary{background:var(--accent);color:var(--accent-ink);border:0;width:54px;height:54px}.status{color:var(--mute);font-size:.8rem;margin:0 0 0 5px;flex:1}.scene-box{padding:0;overflow:hidden}.scene-head{padding:16px 18px}.scene-head h2{font-size:.95rem}.scene-head a{color:var(--accent);font-size:.81rem}.scene-box iframe{width:100%;height:clamp(360px,55vh,600px);display:block;border:0;background:var(--base)}.scene-caption{color:var(--mute);font-size:.78rem;margin:10px 17px 13px}.phone-controls{display:none}.spacer{display:none}@media (max-width:770px){.hero{padding-bottom:18px}.layout{grid-template-columns:1fr;gap:12px}.right{position:static;order:-1;gap:10px}.panel{padding:16px;border-radius:19px}.scene-box{padding:0}.items{max-height:none;overflow:visible}.top{min-height:54px}.topnav{gap:10px;font-size:.74rem}.brand{font-size:.66rem}.brand i{width:29px;height:29px}.scene-box iframe{height:clamp(400px,64dvh,580px)}.keyhint{display:none}.phone-controls:not([hidden]){display:flex;position:fixed;z-index:5;bottom:0;left:0;right:0;align-items:center;gap:8px;padding:7px 16px calc(7px + env(safe-area-inset-bottom));background:#181a21;border-top:1px solid var(--stroke);box-shadow:0 -4px 15px #10111670}.phone-controls .now-small{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.83rem;font-weight:690}.spacer{display:block;height:35px}}@media(prefers-reduced-motion:no-preference){button{transition:filter .15s,background-color .15s}}
+</style></head>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true"><symbol id="wave" viewBox="0 0 24 24"><path d="M3 12h2l2-5 3 10 3-13 3 15 2-7h3"/></symbol><symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol><symbol id="play" viewBox="0 0 24 24"><path d="M9 5.5 18 12l-9 6.5z" fill="currentColor"/></symbol><symbol id="pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="2.7"/></symbol><symbol id="stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></symbol></svg>
+<header><div class="wrap top"><a class="brand" href="../"><i><svg aria-hidden="true"><use href="#wave"/></svg></i>THE OPEN WORLD</a><nav class="topnav" aria-label="Навигация"><a href="../">Свободный матч ↗</a><a href="../sound-preview/">Старая лаборатория ↗</a></nav></div></header>
+<main class="wrap"><div class="hero"><h1>Студия звука</h1><p>Слушай звуки отдельно или включай их в настоящей игровой сцене.</p></div>
+<div class="layout"><section class="panel" aria-labelledby="library-title"><div class="lib-head"><h2 id="library-title">Библиотека</h2><span id="count" class="count"></span></div>
+<label class="search"><svg aria-hidden="true"><use href="#search"/></svg><input id="query" type="search" aria-label="Поиск по библиотеке" placeholder="Поиск по звукам и сценам" autocomplete="off"></label>
+<div id="groups" class="groups" aria-label="Версии звуков"><button type="button" class="chip" data-scope="" aria-pressed="true">Все записи</button><button type="button" class="chip" data-scope="live" aria-pressed="false">В игре</button><button type="button" class="chip" data-scope="variants" aria-pressed="false">Варианты</button><button type="button" class="chip" data-scope="scenes" aria-pressed="false">Сцены</button></div><div id="filters" class="filters" aria-label="Категории"></div><ul id="items" class="items" aria-label="Звуки"></ul><p id="empty" class="empty" role="status">Загружаем каталог…</p></section>
+<div class="right"><section id="player" class="panel" aria-labelledby="now-title"><div class="now-head"><span class="badge" id="now-category">Плеер</span><p class="keyhint">Пробел — играть или пауза</p></div><h2 id="now-title" class="now-title">Выбери звук</h2><p id="now-desc" class="sub" hidden></p>
+<div class="mode" aria-label="Режим воспроизведения"><button id="mode-audio" type="button" aria-pressed="true" disabled>Только звук</button><button id="mode-scene" type="button" aria-pressed="false" disabled>Игровая сцена</button></div>
+<input class="range" id="seek" type="range" aria-label="Позиция воспроизведения" min="0" max="1" step=".001" value="0" disabled><div class="times"><span id="elapsed">0:00</span><span id="total">—</span></div>
+<div class="transport"><button type="button" class="icon primary" id="toggle" aria-label="Воспроизвести" disabled><svg aria-hidden="true"><use href="#play"/></svg></button><button type="button" class="icon" id="stop-btn" aria-label="Стоп" disabled><svg aria-hidden="true"><use href="#stop"/></svg></button><p class="status" id="status" role="status">Выбери запись в библиотеке.</p></div></section>
+<section class="panel scene-box" id="scene-box" aria-labelledby="scene-title" hidden><div class="scene-head"><h2 id="scene-title">Игровая сцена</h2><a id="open-scene" target="_blank" rel="noopener">Открыть ↗</a></div><div id="frame-slot"></div><p class="scene-caption">Настоящий игровой клиент: та же карта, рендер и события матча.</p></section></div></div><div class="spacer"></div></main>
+<div class="phone-controls" id="phone" hidden><button type="button" class="small now-small" id="jump"></button><button type="button" class="icon" id="phone-toggle" aria-label="Воспроизвести"><svg aria-hidden="true"><use href="#play"/></svg></button><button type="button" class="icon" id="phone-stop" aria-label="Стоп"><svg aria-hidden="true"><use href="#stop"/></svg></button></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const audio=new Audio(); audio.preload="metadata";
+let items=[],category="",scope="",current,mode="audio",frame,frameReady=false,pending,sceneState="stopped",sceneTime=0,sceneDuration=NaN,loadTimer;
+const fmt=t=>Number.isFinite(t)?(t>=3600?Math.floor(t/3600)+":"+String(Math.floor(t/60)%60).padStart(2,"0"):Math.floor(t/60))+":"+String(Math.floor(t%60)).padStart(2,"0"):"—";
+const norm=s=>String(s??"").toLocaleLowerCase("ru").replace(/ё/g,"е");
+const icon=(button,name,label)=>{button.querySelector("use").setAttribute("href","#"+name);button.setAttribute("aria-label",label);};
+const audioPlaying=()=>!audio.paused&&!audio.ended;
+const playing=()=>mode==="audio"?audioPlaying():sceneState==="playing";
+const setStatus=t=>{$("status").textContent=t;};
+const makeIcon=(name)=>{const ns="http://www.w3.org/2000/svg",s=document.createElementNS(ns,"svg"),u=document.createElementNS(ns,"use");s.setAttribute("aria-hidden","true");u.setAttribute("href","#"+name);s.append(u);return s;};
+const validSource=s=>{if(typeof s!=="string"||!s)return "";try{const u=new URL(s,location.href);return u.origin===location.origin&&u.protocol===location.protocol?u.href:"";}catch{return "";}};
+function update(){
+ const running=playing(),sound=mode==="audio",t=sound?audio.currentTime:sceneTime,d=sound?audio.duration:sceneDuration;
+ const ready=!!(current&&(sound?current.src:current.scene)); const label=running?"Пауза":"Воспроизвести";
+ for(const id of ["toggle","phone-toggle"]){const b=$(id);b.disabled=!ready;icon(b,running?"pause":"play",label);}
+ for(const id of ["stop-btn","phone-stop"]){$(id).disabled=!ready;}
+ $("mode-audio").disabled=!current?.src;$("mode-scene").disabled=!current?.scene;
+ $("mode-audio").setAttribute("aria-pressed",String(sound));$("mode-scene").setAttribute("aria-pressed",String(!sound));
+ $("elapsed").textContent=fmt(t);$("total").textContent=fmt(d);
+ const seek=$("seek");seek.disabled=!sound||!(d>0);seek.max=d>0?d:1;if(document.activeElement!==seek||!seek.matches(":active"))seek.value=t||0;
+ $("phone").hidden=!current;
+ if(current)$("jump").textContent=current.title;
+ const btn=$("items").querySelector("li.active .row-play");if(btn)icon(btn,running?"pause":"play",label+" · "+current.title);
+}
+function clearFrame(){
+ clearTimeout(loadTimer);loadTimer=undefined;pending=undefined;frameReady=false;sceneState="stopped";sceneTime=0;sceneDuration=NaN;
+ if(frame)frame.remove();frame=undefined;$("scene-box").hidden=true;
+}
+function select(item,{start=false,preferred}={}){
+ if(item!==current){
+  audio.pause();audio.removeAttribute("src");audio.load();clearFrame();current=item;
+  if(item.src)audio.src=item.src;audio.volume=Number.isFinite(item.gain)?Math.min(1,Math.max(0,item.gain)):1;
+  $("now-title").textContent=item.title;$("now-category").textContent=item.category;
+  $("now-desc").textContent=item.description||"";$("now-desc").hidden=!item.description;
+  for(const li of $("items").children){const active=li.dataset.id===item.id;li.classList.toggle("active",active);li.querySelector(".item").setAttribute("aria-current",String(active));icon(li.querySelector(".row-play"),"play","Воспроизвести "+li.querySelector("strong").textContent);}
+  setMode(preferred||(item.src?"audio":"scene"),false);
+ }else if(preferred&&preferred!==mode)setMode(preferred,false);
+ if(start)toggle();else update();
+}
+function setMode(next,show){
+ if(!current||(next==="audio"?!current.src:!current.scene))return;
+ if(next!==mode){if(next==="scene"){audio.pause();audio.currentTime=0;}else clearFrame();}
+ mode=next;
+ setStatus(next==="audio"?"":"Включи сцену, чтобы проверить звук в игре.");
+ if(next==="scene"&&show){ensureFrame();$("scene-box").scrollIntoView({block:"nearest"});}
+ update();
+}
+function sendScene(action){
+ if(!frame?.contentWindow||!current?.scene)return;
+ frame.contentWindow.postMessage({type:"tow-studio-scene",action,id:current.scene,track:current.id},location.origin);
+}
+function ensureFrame(){
+ if(!current?.scene||frame)return;
+ frame=document.createElement("iframe");const url=new URL("../sound-preview/match.html",location.href);
+ url.searchParams.set("studioScene",current.scene);
+ url.searchParams.set("studioTrack",current.id);
+ frame.title=current.sceneTitle||current.title;frame.allow="autoplay; fullscreen";frame.allowFullscreen=true;
+ $("scene-title").textContent=current.sceneTitle||"Игровая сцена";$("open-scene").href=url.href;
+ $("scene-box").hidden=false;
+ frame.src=url.href;$("frame-slot").replaceChildren(frame);
+ setStatus("Загружаем игровой клиент…");
+ loadTimer=setTimeout(()=>{loadTimer=undefined;if(!frameReady){pending=undefined;setStatus("Сцена не ответила. Открой её в новой вкладке или повтори.");update();}},14000);
+}
+function toggle(){
+ if(!current)return;
+ if(mode==="audio"&&current.src){
+  if(audioPlaying())audio.pause();
+  else{
+   const next=current;audio.play().catch(e=>{if(current===next&&mode==="audio"&&e.name!=="AbortError")setStatus("Не удалось воспроизвести этот файл.");});
+  }
+ }else if(mode==="scene"&&current.scene){
+  if(playing()){sendScene("pause");return;}
+  if(pending==="play"){pending=undefined;setStatus("Запуск отменён.");update();return;}
+  if(frame&&!frameReady&&!loadTimer)clearFrame();
+  ensureFrame();
+  if(frame && !frameReady) $("scene-box").scrollIntoView({block:"nearest",behavior:"instant"});
+  if(frameReady){sendScene("play");setStatus("Запускаем сцену…");}
+  else {pending="play";setStatus("Загружаем игровой клиент…");update();}
+ }
+}
+function stop(){if(!current)return;if(mode==="audio"){audio.pause();audio.currentTime=0;setStatus("");}else{pending=undefined;sendScene("stop");sceneState="stopped";sceneTime=0;setStatus("Сцена остановлена.");}update();}
+window.addEventListener("message",e=>{
+ if(e.origin!==location.origin||!frame||e.source!==frame.contentWindow||typeof e.data!=="object"||!e.data||e.data.type!=="tow-studio-scene-state"||(e.data.id&&e.data.id!==current?.scene)||(e.data.track&&e.data.track!==current?.id))return;
+ const d=e.data;
+ if(!["ready","playing","paused","ended","stopped","error"].includes(d.state))return;
+ if(d.state==="ready"){frameReady=true;clearTimeout(loadTimer);loadTimer=undefined;if(pending){sendScene(pending);pending=undefined;}setStatus("Сцена готова.");}
+ if(d.state==="playing")setStatus("Сцена воспроизводится.");
+ if(d.state==="paused")setStatus("Пауза.");
+ if(d.state==="ended")setStatus("Сцена завершилась.");
+ if(d.state==="stopped")setStatus("Сцена остановлена.");
+ if(d.state==="error")setStatus("Игровая сцена не запустилась.");
+ const elapsed=d.currentTime??d.elapsed;sceneState=d.state;if(Number.isFinite(elapsed)&&elapsed>=0)sceneTime=elapsed;if(Number.isFinite(d.duration)&&d.duration>0)sceneDuration=d.duration;update();
+});
+const matchesScope=item=>!scope||(scope==="scenes"?!!item.scene:(scope==="variants")===!!item.variant);
+function render(){
+ const q=norm($("query").value.trim()), blocks=[];
+ const list=items.filter(item=>matchesScope(item)&&(!category||item.category===category)&&(!q||norm([item.title,item.category,item.sceneTitle,item.description,item.variant,item.aliases].join(" ")).includes(q)));
+ for(const item of list){const li=document.createElement("li"),label=document.createElement("button"),title=document.createElement("strong"),sub=document.createElement("span"),play=document.createElement("button");
+  li.dataset.id=item.id;label.type=play.type="button";label.className="item";title.textContent=item.title;sub.textContent=item.scene?item.category+" · Сцена":item.category;label.append(title,sub);label.onclick=()=>select(item);
+  play.className="row-play";play.append(makeIcon(item===current&&playing()?"pause":"play"));play.setAttribute("aria-label","Воспроизвести "+item.title);play.onclick=()=>select(item,{start:true});
+  if(item===current){li.classList.add("active");label.setAttribute("aria-current","true");}
+  li.append(label,play);blocks.push(li);
+ }
+ $("items").replaceChildren(...blocks);$("count").textContent=list.length===items.length?String(items.length):list.length+" из "+items.length;
+ $("empty").hidden=!!list.length;$("empty").textContent=items.length?"Ничего не найдено. Попробуй другое слово или категорию.":"В каталоге пока нет записей.";
+ update();
+}
+function filters(){
+ const parts=["",...new Set(items.filter(matchesScope).map(item=>item.category))];
+ $("filters").replaceChildren(...parts.map(value=>{const b=document.createElement("button");b.type="button";b.className="chip";b.textContent=value||"Все";b.setAttribute("aria-pressed",String(category===value));b.onclick=()=>{category=value;for(const [i,p] of [...$("filters").children].entries())p.setAttribute("aria-pressed",String(parts[i]===value));render();};return b;}));
+}
+for(const type of ["loadedmetadata","durationchange","timeupdate","seeked","emptied"])audio.addEventListener(type,update);
+audio.addEventListener("playing",()=>{if(mode==="audio"){setStatus("");update();}});
+audio.addEventListener("pause",()=>{if(mode==="audio")update();});
+audio.addEventListener("ended",()=>{if(mode==="audio"){setStatus("Запись закончилась.");update();}});
+audio.addEventListener("error",()=>{if(current?.src&&mode==="audio")setStatus("Этот звуковой файл не загрузился.");});
+$("groups").addEventListener("click",event=>{const b=event.target.closest("[data-scope]");if(!b)return;scope=b.dataset.scope;category="";for(const el of $("groups").children)el.setAttribute("aria-pressed",String(el===b));filters();render();});
+$("query").addEventListener("input",render);
+$("seek").addEventListener("input",e=>{if(mode==="audio"&&Number.isFinite(audio.duration))audio.currentTime=+e.target.value;});
+$("toggle").onclick=$("phone-toggle").onclick=toggle;
+$("stop-btn").onclick=$("phone-stop").onclick=stop;
+$("mode-audio").onclick=()=>setMode("audio",false);
+$("mode-scene").onclick=()=>setMode("scene",true);
+$("jump").onclick=()=>$("player").scrollIntoView({block:"start"});
+document.addEventListener("keydown",event=>{if(event.code==="Space"&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.repeat&&current&&!event.target.closest("input,textarea,button,a,[contenteditable]")){event.preventDefault();toggle();}});
+fetch("./catalog.json").then(res=>{if(!res.ok)throw Error("catalog");return res.json();}).then(data=>{
+ if(!Array.isArray(data.items))throw Error("catalog");
+ const keys=new Set();items=data.items.reduce((all,item)=>{
+  if(!item||typeof item.id!=="string"||keys.has(item.id)||typeof item.title!=="string")return all;
+  const src=validSource(item.src),scene=typeof item.scene==="string"&&item.scene?item.scene:"";
+  if(!src&&!scene)return all;keys.add(item.id);all.push({...item,src,scene,category:typeof item.category==="string"&&item.category?item.category:"Прочее"});return all;
+ },[]);
+ filters();render();
+ if(items.length)select(items.find(item=>item.id===new URLSearchParams(location.search).get("sound"))||items[0]);
+}).catch(()=>{$("empty").hidden=false;$("empty").textContent="Каталог не загрузился. Перезагрузи страницу.";});
+</script></body></html>
