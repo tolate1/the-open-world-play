@@ -24,9 +24,9 @@ let catalog=[], current, mode, serial=0, ctx, bus, clip, frontPop, softHit, open
 const cueTitle=item=>item.num+' · '+item.name;
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let cameraGain=1;
-let shakeNode, shakeFilter, shakeFrame=0, shakeSamples, shakeLevel=0;
+let shakeNode, shakeFilter, shakeFrame=0, shakeSamples;
 function resetShake(){
- cancelAnimationFrame(shakeFrame);shakeFrame=0;shakeLevel=0;match.style.transform='';
+ cancelAnimationFrame(shakeFrame);shakeFrame=0;
 }
 function watchShake(gate){
  if(reduceMotion.matches)return;
@@ -43,14 +43,9 @@ function watchShake(gate){
    if(mode!=='scene'||!current||!isSynced(current)||reduceMotion.matches){resetShake();return;}
    shakeNode.getFloatTimeDomainData(shakeSamples);
    let sum=0;for(const x of shakeSamples)sum+=x*x;
-   const level=Math.min(1,Math.sqrt(sum/shakeSamples.length)*5.8)*Math.sqrt(Number(volume.value)/100)*cameraGain;
-   shakeLevel=level>shakeLevel?level:shakeLevel*.78+level*.22;
-   if(shakeLevel<.015)match.style.transform='';
-   else{
-     const x=shakeLevel*(Math.sin(now*.043)*4.8+Math.sin(now*.083)*1.5);
-     const y=shakeLevel*(Math.cos(now*.053)*3.9+Math.cos(now*.089)*1.2);
-     match.style.transform='translate('+x.toFixed(2)+'px,'+y.toFixed(2)+'px) scale(1.035)';
-   }
+   const level=Math.min(1,Math.sqrt(sum/shakeSamples.length)*5.8)*Math.sqrt(Number(volume.value)/100);
+   // Apply the shared camera response inside the game canvas, never to the iframe.
+   match.contentWindow?.postMessage({kind:'audio-lab-bass',run:serial,level},location.origin);
    shakeFrame=requestAnimationFrame(step);
  }
  shakeFrame=requestAnimationFrame(step);
@@ -147,7 +142,7 @@ function startSyncedRumble(leadMs){
  source.loop=true;source.loopStart=4.1;source.loopEnd=source.buffer.duration;
  low.type='lowpass';low.frequency.value=390;low.Q.value=.5;
  comp.threshold.value=-13;comp.knee.value=10;comp.ratio.value=5;comp.attack.value=.01;comp.release.value=.13;
- source.connect(low).connect(comp).connect(gate).connect(bus);watchShake(gate);
+ source.connect(low).connect(comp).connect(gate).connect(bus);
  gate.gain.setValueAtTime(0,now);gate.gain.linearRampToValueAtTime(1.18,now+.04);
  source.onended=()=>{voices.delete(source);source.disconnect();low.disconnect();comp.disconnect();gate.disconnect()};
  voices.add(source);bedNode=source;bedGain=gate;
@@ -204,7 +199,7 @@ async function play(item,reveal=false){
   target.searchParams.set('audio-lab',item.group);
   target.searchParams.set('tempo',$('input[name=tempo]:checked').value);
   target.searchParams.set('run',String(request));
-  target.searchParams.set('lab-v','10');
+  target.searchParams.set('lab-v','11');
   if(item.group==='impact'){
    target.searchParams.set('distance',selectedDistance());
    target.searchParams.set('impact-view',$('input[name=impact-view]:checked')?.value||'scene');

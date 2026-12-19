@@ -2046,3 +2046,115 @@ index a80efc7..d020dcd 100644
        if(time<max) requestAnimationFrame(draw);
        else {message("audio-lab-ended");status.textContent=details+" · завершено";}
      }
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -1,6 +1,7 @@
+ import { pairedSinkDelays } from "./naval-tracer";
+ import { uiCanvasFont } from "./typography";
+ import { CountryBurstPresentation, type CountryTrail } from "./country-burst-presentation";
++import { IMPACT_CAMERA_MS, impactKick } from "./impact-camera";
+ import { mapArtScale } from "./gfx/sprites";
+ import { paintWorldTerrain } from "./world-terrain-paint";
+ import { paintWorldRelief, worldReliefOverview } from "./world-relief-atlas";
+@@ -513,10 +514,11 @@
+     return !sim.owner[tile] && !sim.flooded[tile] && (sim.flags[tile] & F_FALLOUT) ? this.paintedOwners[tile] : 0;
+   }
+ 
+-  private impactMotion: { sample: () => number; began: number; x: number; y: number; radius: number }[] = [];
++  private impactMotion: { sample: () => number; began: number; x: number; y: number; radius: number; level: number; last: number }[] = [];
+ 
+   playImpactMotion(tile: number, radius: number, sample: () => number): void {
+-    this.impactMotion.push({sample, began: performance.now(), x: this.sim.map.x(tile)+.5, y: this.sim.map.y(tile)+.5, radius});
++    const now=performance.now();
++    this.impactMotion.push({sample, began: now, x: this.sim.map.x(tile)+.5, y: this.sim.map.y(tile)+.5, radius, level:0, last:now});
+   }
+ 
+   impactProximity(x: number, y: number, radius: number): number {
+@@ -874,15 +876,17 @@
+       !!this.visible(this.sim.map.x(tile), this.sim.map.y(tile), 45));
+     const quake = this.world.reduceMotion ? 0 : Math.max(0, 1 - age / 15) * 5 +
+       (nearContact ? 2.4 * Math.max(0, 1 - contactAge / 14) : 0);
+-    let audioStrength=0;
+-    if (this.impactMotion.length) {
+-      this.impactMotion=this.impactMotion.filter(({began})=>now-began<3000);
+-      if (!paused && !this.world.reduceMotion)
+-        for (const {sample,x,y,radius} of this.impactMotion)
+-          audioStrength=Math.max(audioStrength,sample()*this.impactProximity(x,y,radius));
+-    }
+-    const audioX=audioStrength*(Math.sin(now*.043)*4.8 + Math.sin(now*.083)*1.5);
+-    const audioY=audioStrength*(Math.cos(now*.053)*3.9 + Math.cos(now*.089)*1.2);
++    let audioX=0,audioY=0;
++    this.impactMotion=this.impactMotion.filter(({began})=>now-began<IMPACT_CAMERA_MS);
++    if (!paused && !this.world.reduceMotion) for (const impact of this.impactMotion) {
++      const dt=Math.max(0,now-impact.last);
++      impact.level=Math.max(impact.sample(),impact.level*Math.exp(-dt/92));
++      impact.last=now;
++      const weight=this.impactProximity(impact.x,impact.y,impact.radius);
++      const [x,y]=impactKick(now-impact.began,impact.level,weight,this.cx-impact.x,this.cy-impact.y);
++      // Do not add successive ordinary impulses together and create a bigger jump.
++      if(x*x+y*y>audioX*audioX+audioY*audioY){audioX=x;audioY=y;}
++    }
+     const shakeX = this.world.shakeX + Math.sin(now / 29) * quake + audioX;
+     const shakeY = this.world.shakeY + Math.sin(now / 41) * quake + audioY;
+     const campaign = !!this.sim.map.geography;
+--- a/src/client/audio-lab-match.ts
++++ b/src/client/audio-lab-match.ts
+@@ -97,6 +97,12 @@
+         cameraGain=r.impactProximity(hitX+.5,hitY+.5,radius);
+       };
+       resize();window.addEventListener("resize",resize);
++      let bass=0,bassAt=-1e9;
++      const onBass=(event:MessageEvent)=>{
++        if(event.source!==parent||event.origin!==location.origin||event.data?.kind!=="audio-lab-bass"||String(event.data?.run)!==String(run))return;
++        if(Number.isFinite(event.data.level)){bass=Math.min(1,Math.max(0,event.data.level));bassAt=performance.now();}
++      };
++      if(params.has("sync-preview"))window.addEventListener("message",onBass);
+       status.textContent="Шахта готова";
+       const start=performance.now();
+       let began=false, impactAt=-1, nextTick=start+850, opened=false;
+@@ -106,6 +112,7 @@
+           began=true;nextTick=now+100;
+           if(!replay.arm()||!replay.confirm(replay.tile)){
+             status.textContent="Не удалось запустить игровую сцену.";
++            window.removeEventListener("message",onBass);window.removeEventListener("resize",resize);
+             message("audio-lab-error");return;
+           }
+         }
+@@ -124,13 +131,14 @@
+           }
+           if(events.some(e=>e.k==="nuke")){
+             impactAt=now;impactFrame=true;status.textContent=surface==="water"?"Удар по воде":"Удар по суше";
++            if(params.has("sync-preview"))r.playImpactMotion(replay.tile,radius,()=>performance.now()-bassAt<115?bass:0);
+           }
+         }
+         r.frame(true,false,false);
+         if(hatchFrame)message("audio-lab-hatch",{leadMs,cameraGain});
+         if(impactFrame)message("audio-lab-cue",{surface:surface??"land"});
+         if((impactAt>=0&&now-impactAt>=6000)||now-start>28000){
+-          window.removeEventListener("resize",resize);
++          window.removeEventListener("resize",resize);window.removeEventListener("message",onBass);
+           if(impactAt<0){status.textContent="Не удалось завершить игровую сцену.";message("audio-lab-error");}
+           else{status.textContent="Сцена завершена";message("audio-lab-ended");}
+         }else requestAnimationFrame(playback);
+--- /dev/null
++++ b/src/client/impact-camera.ts
+@@ -0,0 +1,19 @@
++/** A short visual camera response, in screen pixels. Unrelated map FX keep their own shake. */
++export const IMPACT_CAMERA_MS = 1050;
++const clamp = (x: number) => Math.min(1, Math.max(0, x));
++const smooth = (x: number) => {const t = clamp(x); return t*t*(3-2*t);};
++
++export function impactKick(age: number, loudness: number, proximity: number, x: number, y: number): [number, number] {
++  if (age <= 0 || age >= IMPACT_CAMERA_MS || proximity <= 0 || loudness <= 0) return [0,0];
++  const onset = smooth(age/42);
++  const end = 1 - smooth((age-565)/(IMPACT_CAMERA_MS-565));
++  const strength = clamp(loudness) * proximity * onset * end;
++  const n = Math.hypot(x,y);
++  const near = n > 1 ? 1/n : 0;
++  // The initial push moves away from the effect, then gives way to a softer recoil.
++  const dx = near ? x*near : 0;
++  const dy = near ? y*near : .88;
++  const shove = Math.sin(age*.021) * 4.85 * Math.exp(-age/190);
++  const vibration = Math.sin(age*.057) * 1.65 * Math.exp(-age/330);
++  return [strength*(dx*shove-dy*vibration), strength*(dy*shove+dx*vibration)];
++}
