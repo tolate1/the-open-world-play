@@ -1,0 +1,284 @@
+--- a/src/client/sound-studio-scene.ts
++++ b/src/client/sound-studio-scene.ts
+@@ -8,7 +8,7 @@
+ type State = "ready" | "playing" | "paused" | "stopped" | "ended" | "error";
+ const durations: Record<Scene, number> = {
+   capture: 8, country: 5.9, shot: 5.9, launch: 5.9, boat: 5.9,
+-  impact: 13, "country-strike": 12.5, sink: 8.5, build: 8, spawn: 5.9,
++  impact: NaN, "country-strike": NaN, sink: 8.5, build: 8, spawn: 5.9,
+ };
+ 
+ export async function mountSoundStudio(root: HTMLElement, scene: Scene, trackId: string) {
+@@ -131,6 +131,7 @@
+       signal:sceneSignal.signal, arcadePieces:track?.arcadePieces, surface:track?.surface, worldReplay, variant:track?.variant, now:()=>clock, requestFrame: fn=>{ if (ownEpoch===epoch) pending.push(fn); },
+       event:(kind,extra)=>{
+         if (ownEpoch!==epoch) return;
++        if (kind==="audio-lab-duration" && typeof extra?.seconds==="number" && Number.isFinite(extra.seconds)) {duration=extra.seconds;report();}
+         if (kind==="audio-lab-ready") { isReady=true;report();if(playWhenReady)action("play"); }
+         if (kind==="audio-lab-error" || kind==="audio-lab-ended") {
+           state=kind==="audio-lab-error"?"error":"ended";duration=Math.max(.1,(clock-2000)/1000);stopAudio();report();
+@@ -177,7 +178,7 @@
+       for(const draw of next)draw(clock);
+       if(state==="playing"&&inFlight&&clock>=flightAt)american?.flying(true,false,flightSeconds);
+       if(state==="playing"&&restartAudioAt>0&&clock>=restartAudioAt){restartAudioAt=-1;if(track?.fullMix)playStem("launch");else emitSound();}
+-      if(state==="playing"&&(clock-lastReport>=100)){lastReport=clock;duration=Math.max(duration,(clock-2000)/1000);report();}
++      if(state==="playing"&&(clock-lastReport>=100)){lastReport=clock;report();}
+     }
+     scheduleTick();
+   };
+--- a/src/client/audio-lab-match.ts
++++ b/src/client/audio-lab-match.ts
+@@ -36,15 +36,34 @@
+     if(scene==="country-strike"){
+       // Same client, simulation, and renderer as a normal match. This does
+       // not reuse the separate laboratory's scripted sequence of impacts.
+-      const map=stockTerrain(world);
+-      const replay=stockScene(map,"n"+N_MIRV,["Вы","Соперник"],undefined,undefined,runtime?.arcadePieces);
++      const fullWorld=!!runtime?.arcadePieces;
++      const map=fullWorld?world:stockTerrain(world);
++      const replay=stockScene(map,"n"+N_MIRV,["Вы","Соперник"],undefined,undefined,runtime?.arcadePieces,fullWorld?"union":undefined);
+       replay.sim.mirvsLaunched=1; // the screenshot shows the second-launch price: 40M
+-      const r=new Renderer(canvas,replay.sim,"earth",1,2,true,clock);
++      const game=fullWorld?new GameScreen({
++        kind:"solo",sim:replay.sim,me:1,paused:true,speed:1,send(){},pump:()=>0,dispose(){},lag:()=>0,
++      },{themeId:"earth",onExit(){},studioClock:clock}):undefined;
++      const native=game?.studioSurface();
++      if(game){
++        canvas.remove();score.remove();frame.prepend(game.el);
++        status.setAttribute("class","studio-a11y-status");
++        status.style.cssText="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
++        runtime?.signal?.addEventListener("abort",()=>game.dispose(),{once:true});
++      }
++      const r=native?.renderer??new Renderer(canvas,replay.sim,"earth",1,2,true,clock);
+       r.world.reduceMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
+-      const resize=()=>{r.resize();r.centerOn(replay.tile,Math.max(1.3,Math.min(3.4,r.vw/133,r.vh/91)));};
++      const resize=()=>{
++        r.resize();
++        if(!fullWorld){r.centerOn(replay.tile,Math.max(1.3,Math.min(3.4,r.vw/133,r.vh/91)));return;}
++        const xs=replay.frameTiles.map(t=>map.x(t)),ys=replay.frameTiles.map(t=>map.y(t));
++        const lx=Math.min(...xs),hx=Math.max(...xs),ly=Math.min(...ys),hy=Math.max(...ys);
++        r.centerOn(map.tile(Math.round((lx+hx)/2),Math.round((ly+hy)/2)),Math.min(r.vw/(hx-lx+130),r.vh/(hy-ly+220)));
++      };
+       resize();addEventListener("resize",resize,{signal:runtime?.signal});
+       let began=false, next=0, split=false, beats=0, opened=false, flightEnded=false, finishedAt=0;
+       const started=clock();
++      const limit=fullWorld?28000:12500;
++      if(!fullWorld)message("audio-lab-duration",{seconds:limit/1000});
+       status.textContent="Шахта готова";
+       message("audio-lab-ready");
+       const draw=(now:number)=>{
+@@ -71,15 +90,16 @@
+             split=true;status.textContent="Разделение";message("audio-lab-split");
+           }
+         }
+-        r.frame(true,false,false);
++        r.frame(true,false,false);native?.update();
+         if(r.takeCountryImpact()){
+           status.textContent="Раздельные вспышки · "+(++beats);
+           message("audio-lab-country-beat",{beats});
+         }
+         if(split&&beats&&!(runtime?.arcadePieces?replay.sim.hasArcadePieces(1):r.countryPresentationPending(now))&&!flightEnded){
+           flightEnded=true;finishedAt=now;message("audio-lab-country-flight-ended");
+-        }
+-        if(now-started<12500 && (!runtime?.arcadePieces || !finishedAt || now-finishedAt<2600))frameRequest(draw);
++          if(fullWorld)message("audio-lab-duration",{seconds:Math.min(limit,finishedAt-started+2600)/1000});
++        }
++        if(now-started<limit && (!runtime?.arcadePieces || !finishedAt || now-finishedAt<2600))frameRequest(draw);
+         else{if(!flightEnded)message("audio-lab-country-flight-ended");removeEventListener("resize",resize);status.textContent=beats?"Сцена завершена":"Последовательность не показана";message(beats?"audio-lab-ended":"audio-lab-error");}
+       };
+       frameRequest(draw);return;
+@@ -171,7 +191,12 @@
+             window.setTimeout(()=>{if(impactAt<0)status.textContent="Ракета в полёте";},230);
+           }
+           if(events.some(e=>e.k==="nuke")){
+-            impactAt=now;impactFrame=true;status.textContent=surface==="water"?"Удар по воде":"Удар по суше";
++            const event=events.find(e=>e.k==="nuke");
++            impactAt=now;impactFrame=true;
++            const inWater=!!event&&!map.land[event.tile];
++            status.textContent=inWater?"Удар по воде":"Удар по суше";
++            if(runtime?.worldReplay&&inWater&&event)r.world.previewWaterImpact(event.tile,now);
++            message("audio-lab-duration",{seconds:(impactAt-start+6000)/1000});
+             if(params.has("sync-preview"))r.playImpactMotion(replay.tile,radius,()=>clock()-bassAt<115?bass:0);
+           }
+         }
+@@ -180,7 +205,7 @@
+           const cx=map.x(focus)+(hitX-map.x(focus))*e,cy=map.y(focus)+(hitY-map.y(focus))*e;
+           r.centerOn(map.tile(Math.round(cx),Math.round(cy)),wideScale+(Math.min(3.2,wideScale*1.65)-wideScale)*e);
+         }
+-        r.frame(true,false,false);
++        r.frame(true,false,false);native?.update();
+         if(hatchFrame)message("audio-lab-hatch",{leadMs,cameraGain});
+         if(impactFrame)message("audio-lab-cue",{surface:surface??"land"});
+         if((impactAt>=0&&now-impactAt>=6000)||now-start>28000){
+@@ -244,6 +269,7 @@
+       if(time<max) frameRequest(draw);
+       else {message("audio-lab-ended");status.textContent=details+" · завершено";}
+     }
++    message("audio-lab-duration",{seconds:max/1000});
+     message("audio-lab-ready");frameRequest(draw);
+   }catch{message("audio-lab-error");status.textContent="Не удалось загрузить тестовый матч.";}
+ }
+--- a/src/client/arsenal-stock-scenarios.ts
++++ b/src/client/arsenal-stock-scenarios.ts
+@@ -11,10 +11,12 @@
+ export type ArcadeReplayDistance = "near" | "middle" | "far";
+ // These are framing marks for the shipped fictional board. They do not affect
+ // game rules, projectile behavior, online matches, or the real world.
+-const WORLD_REPLAY_MARKS:Record<ArcadeReplayDistance,readonly [number,number,number,number]> = {
++type WorldReplay = ArcadeReplayDistance | "union";
++const WORLD_REPLAY_MARKS:Record<WorldReplay,readonly [number,number,number,number]> = {
+   near: [.478,.377,.548,.391],
+   middle: [.450,.395,.587,.382],
+-  far: [.485,.398,.238,.357],
++  far: [.485,.398,.224,.290],
++  union: [.485,.398,.223,.290],
+ };
+ export type StockStage = "select" | "mark" | "build" | "command" | "watch" | "done" | "failed";
+ export type StockResult = "capacity" | "rail" | "sea" | "air" | "ship" | "defense" | "intercept" | "silo" | "eruption" | "damage" | "pulse" | "territory";
+@@ -47,7 +49,7 @@
+ }
+ 
+ /** Isolated match using the normal game engine. Outcomes come from simulation state, never a timer alone. */
+-export function stockScene(map: GameMap, id: string, names: [string, string], audition?: "near" | "middle" | "far", surface?: "water", arcadePieceEventsV1 = false, worldReplay?:ArcadeReplayDistance) {
++export function stockScene(map: GameMap, id: string, names: [string, string], audition?: "near" | "middle" | "far", surface?: "water", arcadePieceEventsV1 = false, worldReplay?:WorldReplay) {
+   const build = STOCK_BUILDS.find(key => key === id);
+   const strike = /^n\d+$/.test(id) ? Number(id.slice(1)) : undefined;
+   if (!build && (strike === undefined || !R.isPlayableStrike(strike))) throw new Error("Unsupported Arsenal tutorial " + id);
+@@ -70,7 +72,7 @@
+       owner.color = owner.id === PLAYER ? [102, 171, 151] : [222, 146, 104];
+     }
+     if(marks){
+-      // Use the ordinary start-point action and its real territory brush.
++      // Isolated studio scenes start in the middle of a match, with readable countries.
+       const spawn=([PLAYER,RIVAL] as const).map((p,i)=>({
+         t:"spawn" as const,p,tile:nearest(sim.landTiles,map,px(marks[2*i]),py(marks[2*i+1]),()=>true),
+       }));
+@@ -79,6 +81,21 @@
+       sim.step(spawn);
+       sim.phase="playing";
+       for(const owner of sim.owners.slice(1))owner.shieldUntil=0;
++      const extent=worldReplay==="union"?Math.round(map.W*.085):Math.round(map.W*.022);
++      for(const {p,tile} of spawn){
++        const x=map.x(tile),y=map.y(tile);
++        const queue=[tile],seen=new Set(queue);
++        for(let i=0;i<queue.length;i++){
++          const cell=queue[i];sim.setOwner(cell,p);
++          const cx=map.x(cell),cy=map.y(cell);
++          for(const [nx,ny] of [[cx-1,cy],[cx+1,cy],[cx,cy-1],[cx,cy+1]]){
++            if(!map.inside(nx,ny)||Math.abs(nx-x)>extent||Math.abs(ny-y)>extent*.8)continue;
++            const next=map.tile(nx,ny);
++            if(seen.has(next)||!map.land[next]||(sim.owner[next]&&sim.owner[next]!==p))continue;
++            seen.add(next);queue.push(next);
++          }
++        }
++      }
+     }else for (const tile of sim.landTiles) {
+       const x = map.x(tile), y = map.y(tile);
+       // A compact contact zone for the matched defense comparison, with tapered ends.
+@@ -147,7 +164,15 @@
+     target=enemy.tile;
+     if(surface==="water"){
+       const pool=Int32Array.from({length:map.N},(_,i)=>i);
+-      target=nearest(pool,map,px(marks[2]),py(marks[3]),tile=>!map.land[tile]&&map.waterBody[tile]>0);
++      const inset=14;
++      target=nearest(pool,map,px(marks[2]),py(marks[3]),tile=>{
++        if(map.waterBody[tile]!==1)return false;
++        const x=map.x(tile),y=map.y(tile);
++        if(!map.inside(x-inset,y-inset)||!map.inside(x+inset,y+inset))return false;
++        for(let dy=-inset;dy<=inset;dy+=2)for(let dx=-inset;dx<=inset;dx+=2)
++          if(map.waterBody[map.tile(x+dx,y+dy)]!==1)return false;
++        return true;
++      });
+     }
+   } else {
+     // The audio lab can frame three fictional vignettes. Ordinary game and Arsenal
+--- a/src/client/studio-ui-examples.ts
++++ b/src/client/studio-ui-examples.ts
+@@ -63,12 +63,13 @@
+   document.body.prepend(backdrop.el);
+   const audio=new Audio(import.meta.env.BASE_URL+cue.src);
+   audio.preload="auto";
+-  let state:State="ready", elapsed=0, duration=1, raf=0, watch=0, epoch=0;
++  let state:State="ready", elapsed=0, duration=NaN, raf=0, watch=0, epoch=0;
+   let realGame:GameScreen|undefined, local:LocalSession|undefined, crateDispose:(()=>void)|undefined, refTile=-1, deniedTile=-1;
+   let pending=false, transporting=false, lastReport=-1e9, prepared=false, closed=false;
+   let animationPause:Animation[]=[];
+-  const now=()=>Number.isFinite(audio.currentTime)?audio.currentTime:0;
+-  function report(next?:State){if(next)state=next;post(state,elapsed,duration);}
++  const speed=()=>audio.playbackRate>0?audio.playbackRate:1;
++  const now=()=>Number.isFinite(audio.currentTime)?audio.currentTime/speed():0;
++  function report(next?:State){if(next)state=next;duration=Number.isFinite(audio.duration)?audio.duration/speed():NaN;post(state,elapsed,duration);}
+   function tick(time:number){
+     if(state!=="playing"||!transporting)return;
+     elapsed=now();
+@@ -95,7 +96,7 @@
+   });
+   audio.addEventListener("loadedmetadata",()=>{if(Number.isFinite(audio.duration))duration=audio.duration;if(prepared)report();});
+   audio.addEventListener("error",()=>{cancelAnimationFrame(raf);report("error");});
+-  audio.addEventListener("ended",()=>{transporting=false;elapsed=duration;cancelAnimationFrame(raf);report("ended");});
++  audio.addEventListener("ended",()=>{transporting=false;elapsed=now();cancelAnimationFrame(raf);report("ended");});
+ 
+   function clearScreen(){
+     crateDispose?.();crateDispose=undefined;
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -382,6 +382,20 @@
+         break;
+       }
+     }
++  }
++
++  // Studio-only water readout: the game event supplies the position on the board.
++  previewWaterImpact(tile:number,now:number): void {
++    const map=this.sim.map;
++    if(map.land[tile])return;
++    const x=map.x(tile)+.5,y=map.y(tile)+.5;
++    this.bursts.push({kind:"shock",x,y,r:15,t0:now,dur:1500});
++    const count=this.reduceMotion?18:66;
++    for(let i=0;i<count;i++){
++      const a=i*2.39996, speed=4+(i%11)*1.25;
++      this.parts.add(x,y,Math.cos(a)*speed,Math.sin(a)*speed,.80+(i%8)*.16,.65+(i%3)*.35,1.8,FX.foam(),Blend.Normal,.88,2.4,2);
++    }
++    this.parts.add(x,y,0,-1.7,1.25,2.5,9,FX.foam(),Blend.Normal,.91,.2,6);
+   }
+ 
+   private splashParticles(x: number, y: number): void {
+--- /dev/null
++++ b/tools/tow-studio-territory-qa.ts
+@@ -0,0 +1,36 @@
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++import { gunzipSync } from "fflate";
++import { GameMap } from "../src/core/map";
++import { N_ATOM, N_MIRV } from "../src/core/rules";
++import { stockScene } from "../src/client/arsenal-stock-scenarios";
++const map=new GameMap(JSON.parse(readFileSync("public/maps/world.json","utf8")),gunzipSync(readFileSync("public/maps/world.map")));
++for(const d of ["near","middle","far"] as const){
++ for(const surface of [undefined,"water"] as const){
++  const scene=stockScene(map,"n"+N_ATOM,["Вы","Соперник"],d,surface,false,d);
++  assert(scene.sim.owners[1].tiles>200&&scene.sim.owners[2].tiles>200);
++  assert(scene.arm()&&scene.confirm(scene.tile));
++  let found=false;
++  for(let i=0;i<200;i++){
++    const impact=scene.advance().find(e=>e.k==="nuke");
++    if(impact?.k!=="nuke")continue;
++    assert.equal(impact.tile,scene.tile);
++    assert.equal(Boolean(map.land[impact.tile]),surface!=="water");
++    if(surface==="water")assert.equal(map.waterBody[impact.tile],1);
++    found=true;break;
++  }
++  assert(found);
++  console.log(d,surface??"land",scene.sim.owners.slice(1).map(o=>o.tiles));
++ }
++}
++const union=stockScene(map,"n"+N_MIRV,["Вы","Соперник"],undefined,undefined,true,"union");
++union.sim.mirvsLaunched=1;
++const before=union.sim.owners[2].tiles;
++assert(before>1_000);assert(union.arm()&&union.confirm(union.tile));
++let beats=0,splits=0;
++for(let i=0;i<250;i++)for(const e of union.advance()){
++ if(e.k==="split")splits++;
++ if(e.k==="nuke"&&e.arcadePiece)beats++;
++}
++assert(splits&&beats>1);
++console.log("Union native World, initial rival territory",before,"split",splits,"stock effects",beats);

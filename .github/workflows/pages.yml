@@ -93,6 +93,7 @@ jobs:
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-mute-warship-shot.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-boat-audio-lab.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-lab-impact-scene.diff"
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-studio-playback.diff"
           cp -a online/sound-preview-update/. corresponding-source/public/sound-preview/
           mkdir -p corresponding-source/public/sound-studio
           cp -a online/sound-studio/. corresponding-source/public/sound-studio/
@@ -135,6 +136,8 @@ jobs:
           node /tmp/tow-captured-wake-qa.mjs
           node --import tsx tools/tow-naval-tracer-qa.ts
           node --import tsx tools/tow-match-feedback-qa.ts
+          node --import tsx tools/tow-studio-world-qa.ts
+          node --import tsx tools/tow-studio-territory-qa.ts
           VITE_TOW_RELEASE_ID="${GITHUB_SHA:0:7}" npx vite build --mode sites --base=/the-open-world-play/
           # Lab iframe reuses the game build without loading the external Telegram bridge.
           grep -Fv 'src="https://telegram.org/js/telegram-web-app.js"' dist/index.html > dist/sound-preview/match.html
