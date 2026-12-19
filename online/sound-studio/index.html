@@ -33,6 +33,7 @@ header{background:var(--base);border-color:#ffffff12}.top{min-height:58px}.brand
 .repeat-toggle[aria-pressed=true]{color:#111215!important;background:#f1f1f3!important;border-color:#f1f1f3!important}.repeat-toggle svg{width:17px!important;height:17px!important}.studio-name{display:flex;align-items:center;gap:8px;white-space:nowrap;margin:0;font-size:1.04rem;letter-spacing:-.02em;font-weight:680}.studio-name svg{width:19px;height:19px;color:#a8a9ae}.studio-content{padding-top:18px}.screen-reader{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.topnav a{font-size:.77rem}.items li{min-height:44px}.item .item-symbol{background:transparent}.items li.active .item-symbol{background:transparent}.topnav a:first-child{background:transparent}.topnav a:hover,.topnav a:focus-visible{background:#ffffff0b}@media(max-width:770px){.studio-content{padding-top:12px}.studio-name{font-size:.92rem}.studio-name svg{width:16px}.topnav a{font-size:.70rem}}@media(max-width:345px){.studio-name svg{display:none}}
 
 .finder{display:block}.topic-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 6px;margin:6px 0 9px}.topic-tabs button{min-height:34px;padding:4px 5px;border-radius:9px;border:1px solid #ffffff0f;background:transparent;color:#c3c4c9;font-weight:600;font-size:.73rem;line-height:1.15;white-space:nowrap;transition:none}.topic-tabs button:hover{background:#ffffff09}.topic-tabs button[aria-pressed=true]{color:#111215;background:#ededee;border-color:#ededee}.topic-tabs button:focus-visible{outline:2px solid #f5f5f6;outline-offset:2px}.groups{margin-bottom:7px}.items{scroll-margin:8px}.topic-tabs:after{content:none}@media (max-width:770px){.topic-tabs{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-block:6px 8px}.topic-tabs button{min-height:44px;padding:5px 4px}}
+.distance-buttons{margin:0 0 10px}.distance-buttons button{padding:7px 10px}.distance-buttons button[aria-pressed=true]{background:#e8e9eb;color:#17181b}.groups .chip{overflow:hidden;text-overflow:ellipsis}@media(max-width:770px){.distance-buttons button{padding:7px 9px}}
 </style></head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><symbol id="arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol><symbol id="frame" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol><symbol id="wave" viewBox="0 0 24 24"><path d="M3 12h2l2-5 3 10 3-13 3 15 2-7h3"/></symbol><symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol><symbol id="play" viewBox="0 0 24 24"><path d="M9 5.5 18 12l-9 6.5z" fill="currentColor"/></symbol><symbol id="pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="2.7"/></symbol><symbol id="repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4m4-4H7a4 4 0 0 0-4 4m4 12-4-4 4-4m-4 4h14a4 4 0 0 0 4-4"/></symbol><symbol id="stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></symbol></svg>
@@ -40,10 +41,10 @@ header{background:var(--base);border-color:#ffffff12}.top{min-height:58px}.brand
 <main class="wrap studio-content">
 <div class="layout"><section class="panel" aria-labelledby="library-title"><h2 id="library-title" class="screen-reader">Звуки</h2><span id="count" class="screen-reader" aria-live="polite"></span>
 <div class="finder"><label class="search"><svg aria-hidden="true"><use href="#search"/></svg><input id="query" type="search" aria-label="Поиск звуков и сцен" placeholder="Поиск" autocomplete="off"></label></div>
-<div id="groups" class="groups" aria-label="Версии звуков"><button type="button" class="chip" data-scope="" aria-pressed="true">Все</button><button type="button" class="chip" data-scope="live" aria-pressed="false">В игре</button><button type="button" class="chip" data-scope="variants" aria-pressed="false">Варианты</button><button type="button" class="chip" data-scope="scenes" aria-pressed="false">Сцены</button></div><div id="filters" class="topic-tabs" role="group" aria-label="Категории"></div><ul id="items" class="items" aria-label="Звуки"></ul><p id="empty" class="empty" role="status">Загрузка…</p></section>
+<div id="groups" class="groups" aria-label="Версии звуков"><button type="button" class="chip" data-scope="" aria-pressed="true" title="Все записи">Все</button><button type="button" class="chip" data-scope="live" aria-pressed="false" title="Звуки, используемые в игре">Из игры</button><button type="button" class="chip" data-scope="variants" aria-pressed="false" title="Альтернативные версии звуков">Варианты</button><button type="button" class="chip" data-scope="scenes" aria-pressed="false" title="Записи, у которых есть игровой пример">Со сценой</button></div><div id="filters" class="topic-tabs" role="group" aria-label="Категории"></div><ul id="items" class="items" aria-label="Звуки"></ul><p id="empty" class="empty" role="status">Загрузка…</p></section>
 <div class="right"><section id="player" class="panel" aria-labelledby="now-title"><h2 id="now-title" class="now-title">Плеер</h2>
 <div class="mode" id="modes" aria-label="Режим воспроизведения"><button id="mode-audio" type="button" aria-pressed="true" disabled>Звук</button><button id="mode-scene" type="button" aria-pressed="false" disabled>Сцена</button></div>
-<div id="timeline" hidden><input class="range" id="seek" type="range" aria-label="Позиция воспроизведения" min="0" max="1" step=".001" value="0" disabled><div class="times"><span id="elapsed">0:00</span><span id="total">—</span></div></div>
+<div id="distance-buttons" class="mode distance-buttons" role="group" aria-label="Дистанция полёта" hidden><button type="button" data-distance="near" aria-pressed="true">Ближняя</button><button type="button" data-distance="middle" aria-pressed="false">Средняя</button><button type="button" data-distance="far" aria-pressed="false">Дальняя</button></div><div id="timeline" hidden><input class="range" id="seek" type="range" aria-label="Позиция воспроизведения" min="0" max="1" step=".001" value="0" disabled><div class="times"><span id="elapsed">0:00</span><span id="total">—</span></div></div>
 <div class="transport"><button type="button" class="icon primary" id="toggle" aria-label="Воспроизвести" disabled><svg aria-hidden="true"><use href="#play"/></svg></button><button type="button" class="icon" id="stop-btn" aria-label="Стоп" disabled><svg aria-hidden="true"><use href="#stop"/></svg></button><button type="button" class="icon repeat-toggle" id="repeat-btn" aria-pressed="false" aria-label="Повтор звука" title="Повтор звука" hidden><svg aria-hidden="true"><use href="#repeat"/></svg></button><p class="status" id="status" role="status" hidden></p></div></section>
 <section class="panel scene-box" id="scene-box" aria-label="Игровая сцена" hidden><div id="frame-slot"></div><a id="open-scene" target="_blank" rel="noopener" aria-label="Открыть сцену в новой вкладке" title="Открыть в новой вкладке"><svg aria-hidden="true"><use href="#arrow"/></svg></a></section></div></div><div class="spacer"></div></main>
 <div class="phone-controls" id="phone" hidden><button type="button" class="small now-small" id="jump"></button><button type="button" class="icon" id="phone-toggle" aria-label="Воспроизвести"><svg aria-hidden="true"><use href="#play"/></svg></button><button type="button" class="icon" id="phone-stop" aria-label="Стоп"><svg aria-hidden="true"><use href="#stop"/></svg></button><button type="button" class="icon repeat-toggle" id="phone-repeat" aria-pressed="false" aria-label="Повтор звука" title="Повтор звука" hidden><svg aria-hidden="true"><use href="#repeat"/></svg></button></div>
@@ -51,7 +52,7 @@ header{background:var(--base);border-color:#ffffff12}.top{min-height:58px}.brand
 "use strict";
 const $=id=>document.getElementById(id);
 const audio=new Audio(); audio.preload="metadata";
-let items=[],category="",scope="",current,mode="audio",frame,frameReady=false,pending,sceneState="stopped",sceneTime=0,sceneDuration=NaN,loadTimer;
+let items=[],category="",scope="",current,mode="audio",frame,frameReady=false,pending,sceneState="stopped",sceneTime=0,sceneDuration=NaN,loadTimer,distance="near";
 const fmt=t=>Number.isFinite(t)?(t>=3600?Math.floor(t/3600)+":"+String(Math.floor(t/60)%60).padStart(2,"0"):Math.floor(t/60))+":"+String(Math.floor(t%60)).padStart(2,"0"):"—";
 const norm=s=>String(s??"").toLocaleLowerCase("ru").replace(/ё/g,"е");
 const icon=(button,name,label)=>{button.querySelector("use").setAttribute("href","#"+name);button.setAttribute("aria-label",label);};
@@ -76,6 +77,8 @@ function update(){
  const seek=$("seek");seek.disabled=!sound||!(d>0);seek.max=d>0?d:1;if(document.activeElement!==seek||!seek.matches(":active"))seek.value=t||0;seek.style.setProperty("--progress",((Number.isFinite(t)&&d>0?Math.max(0,Math.min(1,t/d)):0)*100)+"%");
  showDock();
  $("modes").hidden=!(current?.src && current?.scene);
+ $("distance-buttons").hidden=!(current?.scene==="impact"&&mode==="scene");
+ for(const button of $("distance-buttons").children)button.setAttribute("aria-pressed",String(button.dataset.distance===distance));
  if(current)$("jump").textContent=current.title;
  const btn=$("items").querySelector("li.active .row-play");if(btn)icon(btn,running?"pause":"play",label+" · "+current.title);
 }
@@ -90,16 +93,22 @@ function select(item,{start=false,preferred}={}){
   $("now-title").textContent=item.title;
   $("now-title").title=item.description||"";
   for(const li of $("items").children){const active=li.dataset.id===item.id;li.classList.toggle("active",active);li.querySelector(".item").setAttribute("aria-current",String(active));icon(li.querySelector(".row-play"),"play","Воспроизвести "+li.querySelector("strong").textContent);}
-  setMode(preferred||(item.src?"audio":"scene"),false);
+  setMode(preferred||(scope==="scenes"&&item.scene?"scene":item.src?"audio":"scene"),false);
  }else if(preferred&&preferred!==mode)setMode(preferred,false);
  if(start)toggle();else update();
 }
 function setMode(next,show){
  if(!current||(next==="audio"?!current.src:!current.scene))return;
- if(next!==mode){if(next==="scene"){audio.pause();audio.currentTime=0;}else clearFrame();}
+ if(next!==mode){if(next==="scene"){audio.pause();audio.currentTime=0;}else if(frame){pending=undefined;if(frameReady)sendScene("stop");}}
  mode=next;
  setStatus("");
- if(next==="scene"&&show){ensureFrame();$("scene-box").scrollIntoView({block:"nearest"});}
+ if(current.scene)ensureFrame();
+ $("scene-box").hidden=!(frame&&next==="scene");
+ if(next==="scene"&&frame){
+  if(!frameReady)setStatus("Загрузка сцены…");
+  requestAnimationFrame(()=>{try{frame?.contentWindow?.dispatchEvent(new Event("resize"));}catch{}});
+  if(show)$("scene-box").scrollIntoView({block:"nearest"});
+ }
  update();
 }
 function sendScene(action){
@@ -111,13 +120,14 @@ function ensureFrame(){
  frame=document.createElement("iframe");const url=new URL("../sound-preview/match.html",location.href);
  url.searchParams.set("studioScene",current.scene);
  url.searchParams.set("studioTrack",current.id);
- frame.title=current.sceneTitle||current.title;frame.allow="autoplay; fullscreen";frame.allowFullscreen=true;
+ if(current.scene==="impact")url.searchParams.set("studioDistance",distance);
+ frame.title=current.sceneTitle||current.title;frame.allow="autoplay; fullscreen";
  $("open-scene").href=url.href;
- frame.addEventListener("load",()=>{try{const doc=frame.contentDocument;const marker=doc?.createElement("style");if(marker){marker.textContent="#app>div>div:nth-child(2){display:none!important}";doc.head.append(marker);}}catch{}});
- $("scene-box").hidden=false;
+ if(current.scene!=="interface")frame.addEventListener("load",e=>{try{const doc=e.currentTarget.contentDocument;const marker=doc?.createElement("style");if(marker){marker.textContent="#app>div>div:nth-child(2){display:none!important}";doc.head.append(marker);}}catch{}});
+ $("scene-box").hidden=mode!=="scene";
  frame.src=url.href;$("frame-slot").replaceChildren(frame);
- setStatus("Загрузка сцены…");
- loadTimer=setTimeout(()=>{loadTimer=undefined;if(!frameReady){pending=undefined;setStatus("Сцена не загрузилась. Повтори или открой отдельно.");update();}},14000);
+ if(mode==="scene")setStatus("Загрузка сцены…");
+ loadTimer=setTimeout(()=>{loadTimer=undefined;if(!frameReady){pending=undefined;if(mode==="scene")setStatus("Сцена не загрузилась. Повтори или открой отдельно.");update();}},14000);
 }
 function toggle(){
  if(!current)return;
@@ -212,6 +222,11 @@ $("stop-btn").onclick=$("phone-stop").onclick=stop;
 $("repeat-btn").onclick=$("phone-repeat").onclick=()=>{audio.loop=!audio.loop;update();};
 $("mode-audio").onclick=()=>setMode("audio",false);
 $("mode-scene").onclick=()=>setMode("scene",true);
+$("distance-buttons").addEventListener("click",event=>{
+ const choice=event.target.closest("[data-distance]")?.dataset.distance;
+ if(!choice||choice===distance||current?.scene!=="impact")return;
+ distance=choice;clearFrame();setMode("scene",false);
+});
 $("jump").onclick=()=>$("player").scrollIntoView({block:"start"});
 document.addEventListener("keydown",event=>{if(event.code==="Space"&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.repeat&&current&&!event.target.closest("input,textarea,button,a,[contenteditable]")){event.preventDefault();toggle();}});
 fetch("./catalog.json").then(res=>{if(!res.ok)throw Error("catalog");return res.json();}).then(data=>{
@@ -222,7 +237,12 @@ fetch("./catalog.json").then(res=>{if(!res.ok)throw Error("catalog");return res.
   if(!src&&!scene)return all;keys.add(item.id);all.push({...item,src,scene,category:typeof item.category==="string"&&item.category?item.category:"Прочее"});return all;
  },[]);
  filters();render();
- if(items.length)select(items.find(item=>item.id===new URLSearchParams(location.search).get("sound"))||items[0]);
+ if(items.length){
+  const params=new URLSearchParams(location.search);
+  const selected=items.find(item=>item.id===params.get("sound"))||items[0];
+  const d=params.get("distance");if(d==="middle"||d==="far")distance=d;
+  select(selected,{preferred:params.get("scene")==="1"&&selected.scene?"scene":undefined});
+ }
 }).catch(()=>{$("empty").hidden=false;$("empty").textContent="Каталог не загрузился. Перезагрузи страницу.";});
 </script></body></html>
 

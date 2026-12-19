@@ -450,13 +450,16 @@
     },
     {
       "id": "build",
-      "title": "Заказ постройки",
+      "title": "Запрос подкрепления",
       "category": "Интерфейс",
       "src": "../sfx/build.mp3",
       "variant": false,
       "gain": 0.367,
       "scene": "interface",
-      "sceneTitle": "Выбор места постройки"
+      "sceneTitle": "Кнопка «Подкрепление» в матче",
+      "aliases": [
+        "Заказ постройки"
+      ]
     },
     {
       "id": "build-pop",
