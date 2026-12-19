@@ -29,19 +29,20 @@ header{background:#121315d9;backdrop-filter:blur(16px);border-color:#ffffff12}.t
 @media(max-width:370px){.topnav .linkarrow{display:none}.topnav a{padding-inline:6px}.brand i{display:none}}
 .nav-short{display:none}
 @media(max-width:770px){.top{gap:7px}.topnav{min-width:0}.topnav a{min-width:0}.nav-long{display:none}.nav-short{display:inline}.topnav .linkarrow{margin-left:2px}.wrap{max-width:100%}}
+.hero{padding-block:clamp(24px,3vw,40px) 20px}.hero h1{margin:0}.finder{display:grid;grid-template-columns:minmax(0,1fr) minmax(84px,auto);gap:8px;align-items:stretch}.finder .search{margin:0}.finder select{max-width:145px;min-width:0;background:#242528;color:var(--ink);border:1px solid #ffffff0f;border-radius:12px;padding:0 6px;font-size:.73rem;text-overflow:ellipsis}.finder select:focus-visible{outline:2px solid #fff;outline-offset:2px}.groups{margin-bottom:7px}.items li{min-height:44px}.item-copy{min-width:0}.item strong{font-size:.87rem}.now-title{margin:0 0 15px}.mode{margin-bottom:16px}.scene-box{position:relative}.scene-box #open-scene{position:absolute;top:10px;right:10px;display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:#1a1b20db;color:white;border:1px solid #ffffff26}.scene-box #open-scene svg{width:15px;height:15px}.spacer{height:58px}@media(max-width:770px){.hero{padding-block:20px 14px}.now-title{margin-bottom:12px}.finder select{max-width:113px}}
 </style></head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><symbol id="arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol><symbol id="frame" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol><symbol id="wave" viewBox="0 0 24 24"><path d="M3 12h2l2-5 3 10 3-13 3 15 2-7h3"/></symbol><symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol><symbol id="play" viewBox="0 0 24 24"><path d="M9 5.5 18 12l-9 6.5z" fill="currentColor"/></symbol><symbol id="pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="2.7"/></symbol><symbol id="stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></symbol></svg>
-<header><div class="wrap top"><a class="brand" href="../"><i><svg aria-hidden="true"><use href="#wave"/></svg></i>THE OPEN WORLD</a><nav class="topnav" aria-label="Навигация"><a href="../"><span class="nav-long">Свободный матч</span><span class="nav-short">В игру</span><span class="linkarrow" aria-hidden="true"><svg><use href="#arrow"/></svg></span></a><a href="../sound-preview/"><span class="nav-long">Старая лаборатория</span><span class="nav-short">Архив</span><span class="linkarrow" aria-hidden="true"><svg><use href="#arrow"/></svg></span></a></nav></div></header>
-<main class="wrap"><div class="hero"><div class="eyebrow">THE OPEN WORLD · АУДИО</div><h1>Студия звука</h1><p>Слушай звуки отдельно или включай их в настоящей игровой сцене.</p></div>
-<div class="layout"><section class="panel" aria-labelledby="library-title"><div class="lib-head"><h2 id="library-title">Библиотека</h2><span id="count" class="count"></span></div>
-<label class="search"><svg aria-hidden="true"><use href="#search"/></svg><input id="query" type="search" aria-label="Поиск по библиотеке" placeholder="Поиск по звукам и сценам" autocomplete="off"></label>
-<div id="groups" class="groups" aria-label="Версии звуков"><button type="button" class="chip" data-scope="" aria-pressed="true">Все записи</button><button type="button" class="chip" data-scope="live" aria-pressed="false">В игре</button><button type="button" class="chip" data-scope="variants" aria-pressed="false">Варианты</button><button type="button" class="chip" data-scope="scenes" aria-pressed="false">Сцены</button></div><div id="filters" class="filters" aria-label="Категории"></div><ul id="items" class="items" aria-label="Звуки"></ul><p id="empty" class="empty" role="status">Загружаем каталог…</p></section>
-<div class="right"><section id="player" class="panel" aria-labelledby="now-title"><div class="now-head"><span class="badge" id="now-category">Плеер</span><p class="keyhint">Пробел — играть или пауза</p></div><h2 id="now-title" class="now-title">Выбери звук</h2><p id="now-desc" class="sub" hidden></p>
-<div class="mode" aria-label="Режим воспроизведения"><button id="mode-audio" type="button" aria-pressed="true" disabled>Только звук</button><button id="mode-scene" type="button" aria-pressed="false" disabled>Игровая сцена</button></div>
+<header><div class="wrap top"><a class="brand" href="../"><i><svg aria-hidden="true"><use href="#wave"/></svg></i>THE OPEN WORLD</a><nav class="topnav" aria-label="Навигация"><a href="../">В игру<span class="linkarrow" aria-hidden="true"><svg><use href="#arrow"/></svg></span></a><a href="../sound-preview/">Архив<span class="linkarrow" aria-hidden="true"><svg><use href="#arrow"/></svg></span></a></nav></div></header>
+<main class="wrap"><div class="hero"><h1>Студия звука</h1></div>
+<div class="layout"><section class="panel" aria-labelledby="library-title"><div class="lib-head"><h2 id="library-title">Звуки</h2><span id="count" class="count"></span></div>
+<div class="finder"><label class="search"><svg aria-hidden="true"><use href="#search"/></svg><input id="query" type="search" aria-label="Поиск звуков и сцен" placeholder="Поиск" autocomplete="off"></label><select id="filters" aria-label="Категории"></select></div>
+<div id="groups" class="groups" aria-label="Версии звуков"><button type="button" class="chip" data-scope="" aria-pressed="true">Все</button><button type="button" class="chip" data-scope="live" aria-pressed="false">В игре</button><button type="button" class="chip" data-scope="variants" aria-pressed="false">Варианты</button><button type="button" class="chip" data-scope="scenes" aria-pressed="false">Сцены</button></div><ul id="items" class="items" aria-label="Звуки"></ul><p id="empty" class="empty" role="status">Загрузка…</p></section>
+<div class="right"><section id="player" class="panel" aria-labelledby="now-title"><h2 id="now-title" class="now-title">Плеер</h2>
+<div class="mode" id="modes" aria-label="Режим воспроизведения"><button id="mode-audio" type="button" aria-pressed="true" disabled>Звук</button><button id="mode-scene" type="button" aria-pressed="false" disabled>Сцена</button></div>
 <input class="range" id="seek" type="range" aria-label="Позиция воспроизведения" min="0" max="1" step=".001" value="0" disabled><div class="times"><span id="elapsed">0:00</span><span id="total">—</span></div>
-<div class="transport"><button type="button" class="icon primary" id="toggle" aria-label="Воспроизвести" disabled><svg aria-hidden="true"><use href="#play"/></svg></button><button type="button" class="icon" id="stop-btn" aria-label="Стоп" disabled><svg aria-hidden="true"><use href="#stop"/></svg></button><p class="status" id="status" role="status">Выбери запись в библиотеке.</p></div></section>
-<section class="panel scene-box" id="scene-box" aria-labelledby="scene-title" hidden><div class="scene-head"><h2 id="scene-title">Игровая сцена</h2><a id="open-scene" target="_blank" rel="noopener">Открыть<span class="linkarrow" aria-hidden="true"><svg><use href="#arrow"/></svg></span></a></div><div id="frame-slot"></div><p class="scene-caption">Настоящий игровой клиент: та же карта, рендер и события матча.</p></section></div></div><div class="spacer"></div></main>
+<div class="transport"><button type="button" class="icon primary" id="toggle" aria-label="Воспроизвести" disabled><svg aria-hidden="true"><use href="#play"/></svg></button><button type="button" class="icon" id="stop-btn" aria-label="Стоп" disabled><svg aria-hidden="true"><use href="#stop"/></svg></button><p class="status" id="status" role="status" hidden></p></div></section>
+<section class="panel scene-box" id="scene-box" aria-label="Игровая сцена" hidden><div id="frame-slot"></div><a id="open-scene" target="_blank" rel="noopener" aria-label="Открыть сцену в новой вкладке" title="Открыть в новой вкладке"><svg aria-hidden="true"><use href="#arrow"/></svg></a></section></div></div><div class="spacer"></div></main>
 <div class="phone-controls" id="phone" hidden><button type="button" class="small now-small" id="jump"></button><button type="button" class="icon" id="phone-toggle" aria-label="Воспроизвести"><svg aria-hidden="true"><use href="#play"/></svg></button><button type="button" class="icon" id="phone-stop" aria-label="Стоп"><svg aria-hidden="true"><use href="#stop"/></svg></button></div>
 <script>
 "use strict";
@@ -53,7 +54,10 @@ const norm=s=>String(s??"").toLocaleLowerCase("ru").replace(/ё/g,"е");
 const icon=(button,name,label)=>{button.querySelector("use").setAttribute("href","#"+name);button.setAttribute("aria-label",label);};
 const audioPlaying=()=>!audio.paused&&!audio.ended;
 const playing=()=>mode==="audio"?audioPlaying():sceneState==="playing";
-const setStatus=t=>{$("status").textContent=t;};
+let playerVisible=true;
+const setStatus=t=>{const el=$("status");if(el.textContent!==t)el.textContent=t;el.hidden=!t;};
+const showDock=()=>{$("phone").hidden=!current||playerVisible;};
+new IntersectionObserver(([entry])=>{playerVisible=entry.isIntersecting;showDock();},{rootMargin:"0px 0px -64px 0px"}).observe($("player"));
 const makeIcon=(name)=>{const ns="http://www.w3.org/2000/svg",s=document.createElementNS(ns,"svg"),u=document.createElementNS(ns,"use");s.setAttribute("aria-hidden","true");u.setAttribute("href","#"+name);s.append(u);return s;};
 const validSource=s=>{if(typeof s!=="string"||!s)return "";try{const u=new URL(s,location.href);return u.origin===location.origin&&u.protocol===location.protocol?u.href:"";}catch{return "";}};
 function update(){
@@ -65,7 +69,8 @@ function update(){
  $("mode-audio").setAttribute("aria-pressed",String(sound));$("mode-scene").setAttribute("aria-pressed",String(!sound));
  $("elapsed").textContent=fmt(t);$("total").textContent=fmt(d);
  const seek=$("seek");seek.disabled=!sound||!(d>0);seek.max=d>0?d:1;if(document.activeElement!==seek||!seek.matches(":active"))seek.value=t||0;seek.style.setProperty("--progress",((Number.isFinite(t)&&d>0?Math.max(0,Math.min(1,t/d)):0)*100)+"%");
- $("phone").hidden=!current;
+ showDock();
+ $("modes").hidden=!(current?.src && current?.scene);
  if(current)$("jump").textContent=current.title;
  const btn=$("items").querySelector("li.active .row-play");if(btn)icon(btn,running?"pause":"play",label+" · "+current.title);
 }
@@ -77,8 +82,8 @@ function select(item,{start=false,preferred}={}){
  if(item!==current){
   audio.pause();audio.removeAttribute("src");audio.load();clearFrame();current=item;
   if(item.src)audio.src=item.src;audio.volume=Number.isFinite(item.gain)?Math.min(1,Math.max(0,item.gain)):1;
-  $("now-title").textContent=item.title;$("now-category").textContent=item.category;
-  $("now-desc").textContent=item.description||"";$("now-desc").hidden=!item.description;
+  $("now-title").textContent=item.title;
+  $("now-title").title=item.description||"";
   for(const li of $("items").children){const active=li.dataset.id===item.id;li.classList.toggle("active",active);li.querySelector(".item").setAttribute("aria-current",String(active));icon(li.querySelector(".row-play"),"play","Воспроизвести "+li.querySelector("strong").textContent);}
   setMode(preferred||(item.src?"audio":"scene"),false);
  }else if(preferred&&preferred!==mode)setMode(preferred,false);
@@ -88,7 +93,7 @@ function setMode(next,show){
  if(!current||(next==="audio"?!current.src:!current.scene))return;
  if(next!==mode){if(next==="scene"){audio.pause();audio.currentTime=0;}else clearFrame();}
  mode=next;
- setStatus(next==="audio"?"":"Включи сцену, чтобы проверить звук в игре.");
+ setStatus("");
  if(next==="scene"&&show){ensureFrame();$("scene-box").scrollIntoView({block:"nearest"});}
  update();
 }
@@ -102,67 +107,66 @@ function ensureFrame(){
  url.searchParams.set("studioScene",current.scene);
  url.searchParams.set("studioTrack",current.id);
  frame.title=current.sceneTitle||current.title;frame.allow="autoplay; fullscreen";frame.allowFullscreen=true;
- $("scene-title").textContent=current.sceneTitle||"Игровая сцена";$("open-scene").href=url.href;
+ $("open-scene").href=url.href;
+ frame.addEventListener("load",()=>{try{const doc=frame.contentDocument;const marker=doc?.createElement("style");if(marker){marker.textContent="#app>div>div:nth-child(2){display:none!important}";doc.head.append(marker);}}catch{}});
  $("scene-box").hidden=false;
  frame.src=url.href;$("frame-slot").replaceChildren(frame);
- setStatus("Загружаем игровой клиент…");
- loadTimer=setTimeout(()=>{loadTimer=undefined;if(!frameReady){pending=undefined;setStatus("Сцена не ответила. Открой её в новой вкладке или повтори.");update();}},14000);
+ setStatus("Загрузка сцены…");
+ loadTimer=setTimeout(()=>{loadTimer=undefined;if(!frameReady){pending=undefined;setStatus("Сцена не загрузилась. Повтори или открой отдельно.");update();}},14000);
 }
 function toggle(){
  if(!current)return;
  if(mode==="audio"&&current.src){
   if(audioPlaying())audio.pause();
   else{
-   const next=current;audio.play().catch(e=>{if(current===next&&mode==="audio"&&e.name!=="AbortError")setStatus("Не удалось воспроизвести этот файл.");});
+   const next=current;audio.play().catch(e=>{if(current===next&&mode==="audio"&&e.name!=="AbortError")setStatus("Не удалось воспроизвести звук.");});
   }
  }else if(mode==="scene"&&current.scene){
   if(playing()){sendScene("pause");return;}
-  if(pending==="play"){pending=undefined;setStatus("Запуск отменён.");update();return;}
+  if(pending==="play"){pending=undefined;setStatus("");update();return;}
   if(frame&&!frameReady&&!loadTimer)clearFrame();
   ensureFrame();
   if(frame && !frameReady) $("scene-box").scrollIntoView({block:"nearest",behavior:"instant"});
-  if(frameReady){sendScene("play");setStatus("Запускаем сцену…");}
-  else {pending="play";setStatus("Загружаем игровой клиент…");update();}
+  if(frameReady){sendScene("play");setStatus("");}
+  else {pending="play";setStatus("Загрузка сцены…");update();}
  }
 }
-function stop(){if(!current)return;if(mode==="audio"){audio.pause();audio.currentTime=0;setStatus("");}else{pending=undefined;sendScene("stop");sceneState="stopped";sceneTime=0;setStatus("Сцена остановлена.");}update();}
+function stop(){if(!current)return;if(mode==="audio"){audio.pause();audio.currentTime=0;setStatus("");}else{pending=undefined;sendScene("stop");sceneState="stopped";sceneTime=0;setStatus("");}update();}
 window.addEventListener("message",e=>{
  if(e.origin!==location.origin||!frame||e.source!==frame.contentWindow||typeof e.data!=="object"||!e.data||e.data.type!=="tow-studio-scene-state"||(e.data.id&&e.data.id!==current?.scene)||(e.data.track&&e.data.track!==current?.id))return;
  const d=e.data;
  if(!["ready","playing","paused","ended","stopped","error"].includes(d.state))return;
- if(d.state==="ready"){frameReady=true;clearTimeout(loadTimer);loadTimer=undefined;if(pending){sendScene(pending);pending=undefined;}setStatus("Сцена готова.");}
- if(d.state==="playing")setStatus("Сцена воспроизводится.");
- if(d.state==="paused")setStatus("Пауза.");
- if(d.state==="ended")setStatus("Сцена завершилась.");
- if(d.state==="stopped")setStatus("Сцена остановлена.");
- if(d.state==="error")setStatus("Игровая сцена не запустилась.");
+ if(d.state==="ready"){frameReady=true;clearTimeout(loadTimer);loadTimer=undefined;if(pending){sendScene(pending);pending=undefined;}setStatus("");}
+ if(["playing","paused","ended","stopped"].includes(d.state))setStatus("");
+ if(d.state==="error")setStatus("Сцена не запустилась.");
  const elapsed=d.currentTime??d.elapsed;sceneState=d.state;if(Number.isFinite(elapsed)&&elapsed>=0)sceneTime=elapsed;if(Number.isFinite(d.duration)&&d.duration>0)sceneDuration=d.duration;update();
 });
 const matchesScope=item=>!scope||(scope==="scenes"?!!item.scene:(scope==="variants")===!!item.variant);
 function render(){
  const q=norm($("query").value.trim()), blocks=[];
  const list=items.filter(item=>matchesScope(item)&&(!category||item.category===category)&&(!q||norm([item.title,item.category,item.sceneTitle,item.description,item.variant,item.aliases].join(" ")).includes(q)));
- for(const item of list){const li=document.createElement("li"),label=document.createElement("button"),title=document.createElement("strong"),sub=document.createElement("span"),play=document.createElement("button");
-  li.dataset.id=item.id;label.type=play.type="button";label.className="item";title.textContent=item.title;sub.textContent=item.scene?item.category+" · Сцена":item.category;const mark=document.createElement("span"),copy=document.createElement("span");mark.className="item-symbol";mark.append(makeIcon(item.scene?"frame":"wave"));copy.className="item-copy";sub.className="item-detail";copy.append(title,sub);label.append(mark,copy);label.onclick=()=>select(item);
+ for(const item of list){const li=document.createElement("li"),label=document.createElement("button"),title=document.createElement("strong"),play=document.createElement("button");
+  li.dataset.id=item.id;label.type=play.type="button";label.className="item";title.textContent=item.title;label.setAttribute("aria-label",item.title+(item.scene?", есть сцена":""));const mark=document.createElement("span"),copy=document.createElement("span");mark.className="item-symbol";mark.append(makeIcon(item.scene?"frame":"wave"));copy.className="item-copy";copy.append(title);label.append(mark,copy);label.onclick=()=>select(item);
   play.className="row-play";play.append(makeIcon(item===current&&playing()?"pause":"play"));play.setAttribute("aria-label","Воспроизвести "+item.title);play.onclick=()=>select(item,{start:true});
   if(item===current){li.classList.add("active");label.setAttribute("aria-current","true");}
   li.append(label,play);blocks.push(li);
  }
- $("items").replaceChildren(...blocks);$("count").textContent=list.length===items.length?String(items.length):list.length+" из "+items.length;
- $("empty").hidden=!!list.length;$("empty").textContent=items.length?"Ничего не найдено. Попробуй другое слово или категорию.":"В каталоге пока нет записей.";
+ $("items").replaceChildren(...blocks);$("count").textContent=list.length===items.length?String(items.length):String(list.length);
+ $("empty").hidden=!!list.length;$("empty").textContent=items.length?"Ничего не найдено.":"В каталоге пока нет записей.";
  update();
 }
 function filters(){
  const parts=["",...new Set(items.filter(matchesScope).map(item=>item.category))];
- $("filters").replaceChildren(...parts.map(value=>{const b=document.createElement("button");b.type="button";b.className="chip";b.textContent=value||"Все";b.setAttribute("aria-pressed",String(category===value));b.onclick=()=>{category=value;for(const [i,p] of [...$("filters").children].entries())p.setAttribute("aria-pressed",String(parts[i]===value));render();};return b;}));
+ $("filters").replaceChildren(...parts.map(value=>new Option(value||"Категории",value,value===category,value===category)));
 }
 for(const type of ["loadedmetadata","durationchange","timeupdate","seeked","emptied"])audio.addEventListener(type,update);
 audio.addEventListener("playing",()=>{if(mode==="audio"){setStatus("");update();}});
 audio.addEventListener("pause",()=>{if(mode==="audio")update();});
-audio.addEventListener("ended",()=>{if(mode==="audio"){setStatus("Запись закончилась.");update();}});
-audio.addEventListener("error",()=>{if(current?.src&&mode==="audio")setStatus("Этот звуковой файл не загрузился.");});
+audio.addEventListener("ended",()=>{if(mode==="audio"){setStatus("");update();}});
+audio.addEventListener("error",()=>{if(current?.src&&mode==="audio")setStatus("Звук не загрузился.");});
 $("groups").addEventListener("click",event=>{const b=event.target.closest("[data-scope]");if(!b)return;scope=b.dataset.scope;category="";for(const el of $("groups").children)el.setAttribute("aria-pressed",String(el===b));filters();render();});
 $("query").addEventListener("input",render);
+$("filters").addEventListener("change",e=>{category=e.target.value;render();});
 $("seek").addEventListener("input",e=>{if(mode==="audio"&&Number.isFinite(audio.duration))audio.currentTime=+e.target.value;});
 $("toggle").onclick=$("phone-toggle").onclick=toggle;
 $("stop-btn").onclick=$("phone-stop").onclick=stop;
