@@ -1516,3 +1516,14 @@ index a80efc7..d020dcd 100644
    x.scale(k, k);
    x.translate(-47, -32);
    x.lineJoin = "round";
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1103,7 +1103,7 @@
+     const s = v.scale;
+     const t = this.t;
+     const P = this.parts;
+-    const dpr = ctx.getTransform().a;
++    const dpr = ctx.getTransform?.()?.a ?? 1;
+     for (const u of sim.units) {
+       if (u.dead) continue;
+       if (u.kind === R.U_NUKE) {
