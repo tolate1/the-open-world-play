@@ -3616,3 +3616,800 @@ index a80efc7..d020dcd 100644
    clear(): void {
      this.held.clear();
      this.groups.clear();
+--- a/src/client/sound.ts
++++ b/src/client/sound.ts
+@@ -28,6 +28,8 @@
+   | "mirv-air"
+   | "start"
+   | "capture-seal"
++  | "capture-f24"
++  | "capture-f25"
+   | "capture-04b"
+   | "boat"
+   | "sink"
+@@ -71,6 +73,8 @@
+   "mirv-air": [0.64, 0, 0, 1],
+   start: [0.58, 0, 1000, 1],
+   "capture-seal": [0.340, 0, 1200, 1],
++  "capture-f24": [0.75, 0, 95, 2],
++  "capture-f25": [0.75, 0, 95, 2],
+   "capture-04b": [0.30, 0, 72, 2],
+   boat: [0.432, 0.08, 150, 2],
+   sink: [0.363, 0.08, 150, 2],
+@@ -135,7 +139,7 @@
+   cannon: "shots", "warship-order":"shots", "artillery-dry": "shots", hatch: "shots", intercept: "shots", launch: "shots",
+   "naval-deploy":"shots", "ordinary-impact-b01":"explosions",
+   boom: "explosions", warhead: "explosions", sink: "explosions", "naval-sink": "explosions", "mirv-drum": "explosions", "mirv-split": "explosions", "mirv-air": "shots",
+-  grab: "interface", "capture-seal": "capture", "capture-04b": "capture",
++  grab: "interface", "capture-seal": "capture", "capture-f24": "capture", "capture-f25": "capture", "capture-04b": "capture",
+ };
+ const volumes: Record<SoundChannel, { value: number; previous: number; key: string }> = {
+   effects: { value: 100, previous: 100, key: "tow.volume" },
+@@ -262,7 +266,8 @@
+   try {
+     const lossless: Sfx[] = ["capture-04b", "capture-seal", "hover-pop", "artillery-dry", "victory", "siren"];
+     const file = releasedCues[name];
+-    const path = name === "mirv-air" ? "sound-preview/cues/mirv-air-v12.ogg" : name === "mirv-split" ? "sound-preview/cues/mirv-split-v12.mp3" : name === "naval-deploy" ? "sound-preview/cues/12.wav" : name === "ordinary-impact-b01" ? "sound-preview/cues/impact-b01-soft.ogg" : file ? RELEASE_AUDIO + file : `sfx/${name}.${lossless.includes(name) ? "wav" : "mp3"}`;
++    const path = name === "capture-f24" || name === "capture-f25" ? `sound-preview/cues/country-${name.slice(-2)}.ogg`
++      : name === "mirv-air" ? "sound-preview/cues/mirv-air-v12.ogg" : name === "mirv-split" ? "sound-preview/cues/mirv-split-v12.mp3" : name === "naval-deploy" ? "sound-preview/cues/12.wav" : name === "ordinary-impact-b01" ? "sound-preview/cues/impact-b01-soft.ogg" : file ? RELEASE_AUDIO + file : `sfx/${name}.${lossless.includes(name) ? "wav" : "mp3"}`;
+     buffers.set(name,await decodeAudio(a,path));
+   } catch {
+     /* missing file: stay silent */
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -1672,7 +1672,8 @@
+       if (live && m.key === "betrayed" && (m.args.breaker === this.s.me || m.args.victim === this.s.me))
+         sfx("betray");
+       if (live && (m.key === "you_conquered" || m.key === "you_conquered_tribe")) {
+-        sfx("capture-seal");
++        if(m.key==="you_conquered")sfx(Math.random()<.5?"capture-f24":"capture-f25");
++        else sfx("capture-seal");
+         this.r.showCaptureReward(Number(m.args.tile), Number(m.args.reward));
+       }
+       if (!fresh) continue;
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1,6 +1,6 @@
+ import { FactoryRoads } from "./factory-roads";
+-import { navalTracerMs } from "../naval-tracer";
+-import { carrierSprite, historicalImpactTrim, impact, leadingSprite, ownerInk, prepareMirvArt, refraction, separation, trail as mirvTrail } from "./mirv-vfx";
++import { navalTracerMs } from "../naval-tracer";
++import { carrierSprite, historicalImpactTrim, impact, leadingSprite, ownerInk, prepareMirvArt, refraction, separation, trail as mirvTrail } from "./mirv-vfx";
+ import { uiCanvasFont } from "../typography";
+ import type { CountryTrail } from "../country-burst-presentation";
+ // Everything that moves on the map: smooth unit interpolation, structures with live parts, ships,
+@@ -12,10 +12,10 @@
+ import type { Attack, Sim, Unit } from "../../core/sim";
+ import type { Fx } from "../../core/types";
+ import { Blend, FX, Particles, glow } from "./particles";
+-import { TRADE_LENGTH, TRANSPORT_LENGTH, warshipLength, drawFrigate, drawMissile, drawTrade, drawTrain, drawTransport, drawWarship } from "./ships";
++import { TRADE_LENGTH, TRANSPORT_LENGTH, warshipLength, drawFrigate, drawMissile, drawTrade, drawTrain, drawTransport, drawWarship } from "./ships";
+ import { bucket, mapArtScale, structureSize, structureSprite } from "./sprites";
+ import { ownerBuildingBadge } from "./owner-building-icons";
+-import { t, t as tr } from "../i18n";
++import { t, t as tr } from "../i18n";
+ 
+ 
+ interface Vis {
+@@ -30,11 +30,11 @@
+   wake: number;
+   wakePath?: [number, number][];
+   wakeAt?: number;
+-  launchWake?: {x:number;y:number;at:number}[];
++  launchWake?: {x:number;y:number;at:number}[];
+ }
+ 
+ interface Burst {
+-  kind: "tesla" | "meteor" | "finish" | "nuke" | "interceptor" | "shock" | "flashring" | "split" | "country-burst" | "tracer" | "naval-tracer" | "naval-splash" | "beam" | "orbital_beam" | "dome_break" | "signal" | "loss" | "gain" | "eruption" | "rift";
++  kind: "tesla" | "meteor" | "finish" | "nuke" | "interceptor" | "shock" | "flashring" | "split" | "country-burst" | "tracer" | "naval-tracer" | "naval-splash" | "beam" | "orbital_beam" | "dome_break" | "signal" | "loss" | "gain" | "eruption" | "rift";
+   x: number;
+   y: number;
+   r: number;
+@@ -43,9 +43,9 @@
+   finish?: Finish;
+   sx?: number;
+   sy?: number;
+-  ink?: string;
+-  angle?: number;
+-  frameTime?: number;
++  ink?: string;
++  angle?: number;
++  frameTime?: number;
+ }
+ 
+ interface Ghost {
+@@ -114,11 +114,11 @@
+   private frontPos = new Map<number, FrontTextCache>();
+   private t = 0;
+ 
+-  private mirvSample?: CanvasRenderingContext2D;
+-  private mirvInk = "#f38138";
+-  private mirvPaint = new Map<number, {x:number;y:number;ink:string;angle:number;at:number;frameTime:number}>();
+-  private mirvShakeAt = -Infinity;
+-  constructor(private sim: Sim, private me: number) { prepareMirvArt(); }
++  private mirvSample?: CanvasRenderingContext2D;
++  private mirvInk = "#f38138";
++  private mirvPaint = new Map<number, {x:number;y:number;ink:string;angle:number;at:number;frameTime:number}>();
++  private mirvShakeAt = -Infinity;
++  constructor(private sim: Sim, private me: number) { prepareMirvArt(); }
+ 
+   // =========================================================================================
+   // Frame bookkeeping
+@@ -155,13 +155,13 @@
+     const impact = this.meteorShake ** 2 * 24;
+     this.shakeX = this.reduceMotion ? 0 : (Math.random() * 2 - 1) * a + Math.sin(this.t * 78) * impact;
+     this.shakeY = this.reduceMotion ? 0 : (Math.random() * 2 - 1) * a + Math.cos(this.t * 106) * impact * .65;
+-    const j = (now - this.mirvShakeAt) / 460;
+-    if (!this.reduceMotion && j >= 0 && j < 1) {
+-      const strength = 7 * (1-j)**2.4;
+-      this.shakeX += Math.sin(j * 45) * strength;
+-      this.shakeY += Math.cos(j * 54) * strength * .7;
+-    }
+-    for (const [id, paint] of this.mirvPaint) if (now - paint.at > 700) this.mirvPaint.delete(id);
++    const j = (now - this.mirvShakeAt) / 460;
++    if (!this.reduceMotion && j >= 0 && j < 1) {
++      const strength = 7 * (1-j)**2.4;
++      this.shakeX += Math.sin(j * 45) * strength;
++      this.shakeY += Math.cos(j * 54) * strength * .7;
++    }
++    for (const [id, paint] of this.mirvPaint) if (now - paint.at > 700) this.mirvPaint.delete(id);
+     return Math.min(1, (now - this.tickAt) / this.tickMs);
+   }
+ 
+@@ -178,7 +178,7 @@
+ 
+   private readonly tacticalRings: { tile: number; r: number; tint: string; until: number; born: number }[] = [];
+ 
+-  event(f: Fx, now: number, prismBuild = false, impactDelay = 0): void {
++  event(f: Fx, now: number, prismBuild = false, impactDelay = 0): void {
+     const P = this.parts;
+     const sim = this.sim;
+     switch (f.k) {
+@@ -247,17 +247,17 @@
+       case "intercept":
+         this.bursts.push({ kind: "interceptor", x: f.x, y: f.y, r: 4, t0: now, dur: 380, sx: f.sx, sy: f.sy, finish: finishFor("catch", sim.owners[f.owner].loadout?.catch) });
+         break;
+-      case "split": {
+-        // Match an already-drawn sprite for livery and orientation; never move it.
+-        let nearest: {ink:string;angle:number;frameTime:number} | undefined, distance=Infinity;
+-        for (const paint of this.mirvPaint.values()) {
+-          const d = Math.hypot(f.x - paint.x, f.y - paint.y);
+-          if (d < distance) { distance=d; nearest=paint; }
+-        }
+-        const ink = nearest?.ink ?? this.mirvInk;
+-        this.bursts.push({ kind: "split", x: f.x, y: f.y, r: 10, t0: now, dur: 700, angle:nearest?.angle, frameTime:nearest?.frameTime, ink });
++      case "split": {
++        // Match an already-drawn sprite for livery and orientation; never move it.
++        let nearest: {ink:string;angle:number;frameTime:number} | undefined, distance=Infinity;
++        for (const paint of this.mirvPaint.values()) {
++          const d = Math.hypot(f.x - paint.x, f.y - paint.y);
++          if (d < distance) { distance=d; nearest=paint; }
++        }
++        const ink = nearest?.ink ?? this.mirvInk;
++        this.bursts.push({ kind: "split", x: f.x, y: f.y, r: 10, t0: now, dur: 700, angle:nearest?.angle, frameTime:nearest?.frameTime, ink });
+         break;
+-      }
++      }
+       case "launch": {
+         const x = sim.map.x(f.tile) + 0.5;
+         const y = sim.map.y(f.tile) + 0.5;
+@@ -298,16 +298,16 @@
+         }
+         P.add(f.x0, f.y0, 0, 0, 0.18, 0.8, 4, FX.fireHot(), Blend.Add, 1, 0, 5);
+         P.add(f.x0, f.y0, 0, 0, 1.2, 0.6, 1.5, FX.smokeLight(), Blend.Normal, 0.6, 0, 3);
+-        const duration = f.artillery ? 320 : navalTracerMs(Math.hypot(f.x1 - f.x0, f.y1 - f.y0));
+-        this.bursts.push({ kind: f.artillery ? "tracer" : "naval-tracer", x: f.x1, y: f.y1, r: 1,
+-          t0: now, dur: duration, sx: f.x0, sy: f.y0 });
+-        this.bursts.push({ kind: "flashring", x: f.x1, y: f.y1, r: 1, t0: now + duration, dur: 1, sx: f.x0, sy: f.y0 });
++        const duration = f.artillery ? 320 : navalTracerMs(Math.hypot(f.x1 - f.x0, f.y1 - f.y0));
++        this.bursts.push({ kind: f.artillery ? "tracer" : "naval-tracer", x: f.x1, y: f.y1, r: 1,
++          t0: now, dur: duration, sx: f.x0, sy: f.y0 });
++        this.bursts.push({ kind: "flashring", x: f.x1, y: f.y1, r: 1, t0: now + duration, dur: 1, sx: f.x0, sy: f.y0 });
+         break;
+       }
+       case "sink":
+-        this.ghostAt(f.x, f.y, now + impactDelay, false);
+-        if (impactDelay > 0) this.bursts.push({ kind: "naval-splash", x: f.x, y: f.y, r: 0, t0: now + impactDelay, dur: 1 });
+-        else this.splashParticles(f.x, f.y);
++        this.ghostAt(f.x, f.y, now + impactDelay, false);
++        if (impactDelay > 0) this.bursts.push({ kind: "naval-splash", x: f.x, y: f.y, r: 0, t0: now + impactDelay, dur: 1 });
++        else this.splashParticles(f.x, f.y);
+         break;
+       case "loot":
+         for (let i = 0; i < 18; i++) {
+@@ -363,17 +363,17 @@
+     }
+   }
+ 
+-  private splashParticles(x: number, y: number): void {
+-    const P = this.parts;
+-        for (let i = 0; i < 26; i++) {
+-          const a = Math.random() * TAU;
+-          const sp = 2 + Math.random() * 6;
+-          P.add(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.8 + Math.random() * 0.6, 0.35, 0.8, FX.foam(), Blend.Normal, 1, 2.5, 2);
+-        }
+-        P.add(x, y, 0, 0, 0.4, 1, 6, FX.fire(), Blend.Add, 0.9, 0, 6);
+-        for (let i = 0; i < 6; i++) P.add(x, y, (Math.random() - 0.5) * 2, -1 - Math.random(), 2.5, 0.8, 1.2, FX.smoke(), Blend.Normal, 0.6, 0.2, 3);
+-  }
+-
++  private splashParticles(x: number, y: number): void {
++    const P = this.parts;
++        for (let i = 0; i < 26; i++) {
++          const a = Math.random() * TAU;
++          const sp = 2 + Math.random() * 6;
++          P.add(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.8 + Math.random() * 0.6, 0.35, 0.8, FX.foam(), Blend.Normal, 1, 2.5, 2);
++        }
++        P.add(x, y, 0, 0, 0.4, 1, 6, FX.fire(), Blend.Add, 0.9, 0, 6);
++        for (let i = 0; i < 6; i++) P.add(x, y, (Math.random() - 0.5) * 2, -1 - Math.random(), 2.5, 0.8, 1.2, FX.smoke(), Blend.Normal, 0.6, 0.2, 3);
++  }
++
+   private ghostAt(x: number, y: number, now: number, loot: boolean): void {
+     let best: Unit | null = null;
+     let bd = 4;
+@@ -395,7 +395,7 @@
+     const keep: Ghost[] = [];
+     for (const g of this.ghosts) {
+       const dur = g.loot ? 900 : 1700;
+-      const k = Math.max(0, (now - g.t0) / dur);
++      const k = Math.max(0, (now - g.t0) / dur);
+       if (k >= 1) continue;
+       keep.push(g);
+       const [sx, sy] = v.toScreen(g.x, g.y);
+@@ -409,14 +409,14 @@
+       ctx.scale(sc, sc);
+       const tilt = g.loot ? 0 : k * 0.9 * (g.seed % 2 ? 1 : -1);
+       if (g.kind === R.U_WARSHIP) {
+-        const L = warshipLength(g.carrier);
++        const L = warshipLength(g.carrier);
+         if (g.carrier) drawWarship(ctx, 0, 0, g.ang + tilt, L, g.color, 0, null, 0, false);
+-        else drawFrigate(ctx, 0, 0, g.ang + tilt, L, g.color, 0, false);
++        else drawFrigate(ctx, 0, 0, g.ang + tilt, L, g.color, 0, false);
+       }
+-      else if (g.kind === R.U_TRADE) drawTrade(ctx, 0, 0, g.ang + tilt, TRADE_LENGTH, g.color, 0, g.seed);
+-      else drawTransport(ctx, 0, 0, g.ang + tilt, TRANSPORT_LENGTH, g.color, 0, false);
++      else if (g.kind === R.U_TRADE) drawTrade(ctx, 0, 0, g.ang + tilt, TRADE_LENGTH, g.color, 0, g.seed);
++      else drawTransport(ctx, 0, 0, g.ang + tilt, TRANSPORT_LENGTH, g.color, 0, false);
+       ctx.restore();
+-      if (now >= g.t0 && !g.loot && Math.random() < 0.35) this.parts.add(g.x + (Math.random() - 0.5) * 2, g.y + (Math.random() - 0.5) * 2, 0, 0, 0.7, 0.25, 0.5, FX.foam(), Blend.Normal, 0.8, 0, 1.5);
++      if (now >= g.t0 && !g.loot && Math.random() < 0.35) this.parts.add(g.x + (Math.random() - 0.5) * 2, g.y + (Math.random() - 0.5) * 2, 0, 0, 0.7, 0.25, 0.5, FX.foam(), Blend.Normal, 0.8, 0, 1.5);
+     }
+     this.ghosts = keep;
+   }
+@@ -993,12 +993,13 @@
+       }
+       const gauge = s.kind === R.S_SAM || s.kind === R.S_SILO;
+       if (gauge) {
+-        const { ready, fill } = s.kind === R.S_SILO ? sim.siloChargeStatus(s) : {
++        const { ready, capacity, fill } = s.kind === R.S_SILO ? sim.siloChargeStatus(s) : {
+           ready: s.ammo,
++          capacity: s.level,
+           fill: Math.min(1, (s.ammo + (s.ammo < s.level && s.reloadAt > 0 ?
+             Math.max(0, Math.min(1, 1 - (s.reloadAt - sim.tick) / R.SAM_COOLDOWN_TICKS)) : 0)) / s.level),
+         };
+-        this.capacityRing(ctx, sx, sy, u, ready > 0, fill);
++        if (ready < capacity) this.capacityRim(ctx, sx, sy, u, badge, ready > 0, fill);
+       }
+       if (s.level > 1) {
+         ctx.save();
+@@ -1009,7 +1010,7 @@
+         ctx.lineWidth = u * .16;
+         ctx.strokeStyle = "#182331";
+         ctx.fillStyle = "#fff";
+-        const y = sy + u * (gauge ? 1.49 : 1.16);
++        const y = sy + u * 1.16;
+         ctx.strokeText(String(s.level), sx, y);
+         ctx.fillText(String(s.level), sx, y);
+         ctx.restore();
+@@ -1021,22 +1022,22 @@
+     }
+   }
+ 
+-  private capacityRing(ctx: CanvasRenderingContext2D, x: number, y: number, u: number, ready: boolean, fill: number): void {
+-    const radius = u * 1.26;
+-    const ring = (color: string, width: number, end: number) => {
++  private capacityRim(ctx: CanvasRenderingContext2D, x: number, y: number, u: number, badge: HTMLCanvasElement | undefined, ready: boolean, fill: number): void {
++    // Follow the oval ink edge of the badge rather than adding an external frame.
++    const scale = badge ? u / Math.max(badge.width, badge.height) : 1;
++    const rx = badge ? badge.width * scale * .96 : u;
++    const ry = badge ? badge.height * scale * .96 : u;
++    const arc = (color: string, end: number) => {
+       ctx.strokeStyle = color;
+-      ctx.lineWidth = u * width;
+       ctx.beginPath();
+-      ctx.arc(x, y, radius, -Math.PI / 2, -Math.PI / 2 + TAU * end);
++      ctx.ellipse(x, y, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + TAU * end);
+       ctx.stroke();
+     };
+     ctx.save();
+-    ctx.lineCap = "butt";
+-    ring("#172431", .24, 1);
+-    // Empty stays visibly red even during the first refill. The lighter arc
+-    // tracks the actual fraction of total capacity, not just the next charge.
+-    ring(ready ? "#354854" : "#c84f53", .16, 1);
+-    if (fill > 0) ring(ready ? "#64ee98" : "#ff9c91", .16, fill);
++    ctx.lineWidth = u * .085;
++    ctx.lineCap = "round";
++    if (!ready) arc("#ad5259", 1);
++    if (fill > 0) arc(ready ? "#a2ffd2" : "#ff8779", fill);
+     ctx.restore();
+   }
+ 
+@@ -1075,7 +1076,7 @@
+       const [sx, sy] = remapped ? v.toScreen(remapped[0],remapped[1]) : v.toScreen(wx, wy);
+       if (sx < -margin || sy < -margin || sx > v.vw + margin || sy > v.vh + margin) {
+         if (vs?.wakePath?.length) vs.wakePath.length = 0;
+-        if (vs?.launchWake?.length) vs.launchWake.length = 0;
++        if (vs?.launchWake?.length) vs.launchWake.length = 0;
+         continue;
+       }
+       if (u.owner !== this.me && (u.kind === R.U_TRADE || u.kind === R.U_TRANSPORT || u.kind === R.U_WARSHIP) &&
+@@ -1129,17 +1130,17 @@
+         vs.recoil = Math.max(0, vs.recoil - 0.08);
+         // wake foam behind moving ships
+         const moving = dx * dx + dy * dy > 0.0004;
+-        if (prizeCargo && vs.wakePath?.length) vs.wakePath.length = 0;
+-        if (u.kind === R.U_TRANSPORT) this.drawLaunchWake(ctx,v,vs,wx,wy,sx,sy,ang,t,moving,sim.owners[u.owner].color,wakeFinish);
+-        if (!prizeCargo && (u.kind === R.U_WARSHIP || u.kind === R.U_TRADE)) {
++        if (prizeCargo && vs.wakePath?.length) vs.wakePath.length = 0;
++        if (u.kind === R.U_TRANSPORT) this.drawLaunchWake(ctx,v,vs,wx,wy,sx,sy,ang,t,moving,sim.owners[u.owner].color,wakeFinish);
++        if (!prizeCargo && (u.kind === R.U_WARSHIP || u.kind === R.U_TRADE)) {
+           const path = vs.wakePath ??= [];
+-          const tip: [number, number] = [wx, wy];
++          const tip: [number, number] = [wx, wy];
+           const last = path.at(-1);
+           const gap = last ? Math.hypot(tip[0] - last[0], tip[1] - last[1]) : 0;
+           if (gap > 8 || t - (vs.wakeAt ?? t) > .45) path.length = 0;
+-          if (moving && (!path.length || gap >= (wakeFinish?.rgb ? 1.05 : .65))) {
++          if (moving && (!path.length || gap >= (wakeFinish?.rgb ? 1.05 : .65))) {
+             path.push(tip);
+-            if (path.length > (wakeFinish?.rgb ? 9 : 18)) path.shift();
++            if (path.length > (wakeFinish?.rgb ? 9 : 18)) path.shift();
+             vs.wakeAt = t;
+           } else if (!moving && t - (vs.wakeAt ?? 0) > .06) {
+             path.shift();
+@@ -1151,34 +1152,34 @@
+           while (start > 0) {
+             const [x, y] = path[start], [px, py] = path[start - 1];
+             length += Math.hypot(x - px, y - py);
+-            if (length > 46 / 3) break;
++            if (length > 46 / 3) break;
+             start--;
+           }
+           if (start >= 0 && start < path.length - 1) {
+-            const points = path.slice(start).map(([x, y]) => v.toScreen(x, y));
+-            if (moving) points.push([sx, sy]);
+-            if (wakeFinish) finishTrail(ctx, points, wakeFinish,
++            const points = path.slice(start).map(([x, y]) => v.toScreen(x, y));
++            if (moving) points.push([sx, sy]);
++            if (wakeFinish) finishTrail(ctx, points, wakeFinish,
+               this.reduceMotion ? 0 : t, (wakeFinish.rgb ? 1.45 : 1.9) * art, true);
+-            else {
+-              const [red, green, blue] = sim.owners[u.owner].color;
+-              const tint = `${red},${green},${blue}`;
+-              const [tx, ty] = points[0], [hx, hy] = points[points.length - 1];
+-              if (Math.hypot(hx - tx, hy - ty) >= 2 * art) {
+-                const trail = ctx.createLinearGradient(tx, ty, hx, hy);
+-                trail.addColorStop(0, `rgba(${tint},0)`);
+-                trail.addColorStop(1, `rgba(${tint},.75)`);
+-                ctx.save();
+-                ctx.strokeStyle = trail;
+-                ctx.lineCap = "round";
+-                ctx.lineJoin = "round";
+-                ctx.lineWidth = 2 * art;
+-                ctx.beginPath();
+-                ctx.moveTo(tx, ty);
+-                for (const [px, py] of points.slice(1)) ctx.lineTo(px, py);
+-                ctx.stroke();
+-                ctx.restore();
+-              }
+-            }
++            else {
++              const [red, green, blue] = sim.owners[u.owner].color;
++              const tint = `${red},${green},${blue}`;
++              const [tx, ty] = points[0], [hx, hy] = points[points.length - 1];
++              if (Math.hypot(hx - tx, hy - ty) >= 2 * art) {
++                const trail = ctx.createLinearGradient(tx, ty, hx, hy);
++                trail.addColorStop(0, `rgba(${tint},0)`);
++                trail.addColorStop(1, `rgba(${tint},.75)`);
++                ctx.save();
++                ctx.strokeStyle = trail;
++                ctx.lineCap = "round";
++                ctx.lineJoin = "round";
++                ctx.lineWidth = 2 * art;
++                ctx.beginPath();
++                ctx.moveTo(tx, ty);
++                for (const [px, py] of points.slice(1)) ctx.lineTo(px, py);
++                ctx.stroke();
++                ctx.restore();
++              }
++            }
+           }
+         }
+       }
+@@ -1218,13 +1219,13 @@
+           ctx.stroke();
+           ctx.restore();
+         }
+-        ctx.save();
+-        ctx.translate(sx, sy);
+-        ctx.scale(art, art);
+-        drawTrade(ctx, 0, 0, ang, TRADE_LENGTH, color, t, u.uid);
+-        ctx.restore();
++        ctx.save();
++        ctx.translate(sx, sy);
++        ctx.scale(art, art);
++        drawTrade(ctx, 0, 0, ang, TRADE_LENGTH, color, t, u.uid);
++        ctx.restore();
+       } else if (u.kind === R.U_TRANSPORT) {
+-        const L = TRANSPORT_LENGTH;
++        const L = TRANSPORT_LENGTH;
+         if (sim.transportSpeed > 1 && mine) {
+           ctx.save();
+           ctx.translate(sx, sy);
+@@ -1245,7 +1246,7 @@
+         ctx.restore();
+         if (u.troops > 0) this.tag(ctx, sx, sy - L * art * 0.6, R.formatTroops(u.troops));
+       } else if (u.kind === R.U_WARSHIP) {
+-        const L = warshipLength(u.carrier);
++        const L = warshipLength(u.carrier);
+         ctx.save();
+         ctx.translate(sx, sy);
+         ctx.scale(art, art);
+@@ -1253,22 +1254,22 @@
+         else drawFrigate(ctx, 0, 0, ang, L, color, t, mine, u.uid);
+         ctx.restore();
+         const hp = Math.max(0, Math.min(1, u.hp / R.warshipMaxHp(u.vet, u.carrier)));
+-        // A heavily damaged hull can smoke; it has no floating badges, rank, or HP bars.
+-        if (hp < 0.5 && Math.random() < 0.3) P.add(wx, wy, 0.3, -0.8, 1.6, 0.5, 0.6, FX.smoke(), Blend.Normal, 0.7, 0.2, 2);
+-        if (u.uid === selected && mine) {
+-          // The large, solid range ring follows the hull, not the patrol marker.
+-          ctx.save();
+-          ctx.beginPath();
+-          ctx.arc(sx, sy, R.WARSHIP_RANGE * s, 0, TAU);
+-          ctx.fillStyle = "rgba(151,217,248,.045)";
+-          ctx.fill();
+-          ctx.lineWidth = 2.5;
+-          ctx.strokeStyle = "rgba(19,38,61,.38)";
+-          ctx.stroke();
+-          ctx.lineWidth = 1;
+-          ctx.strokeStyle = "rgba(189,233,255,.82)";
+-          ctx.stroke();
+-          ctx.restore();
++        // A heavily damaged hull can smoke; it has no floating badges, rank, or HP bars.
++        if (hp < 0.5 && Math.random() < 0.3) P.add(wx, wy, 0.3, -0.8, 1.6, 0.5, 0.6, FX.smoke(), Blend.Normal, 0.7, 0.2, 2);
++        if (u.uid === selected && mine) {
++          // The large, solid range ring follows the hull, not the patrol marker.
++          ctx.save();
++          ctx.beginPath();
++          ctx.arc(sx, sy, R.WARSHIP_RANGE * s, 0, TAU);
++          ctx.fillStyle = "rgba(151,217,248,.045)";
++          ctx.fill();
++          ctx.lineWidth = 2.5;
++          ctx.strokeStyle = "rgba(19,38,61,.38)";
++          ctx.stroke();
++          ctx.lineWidth = 1;
++          ctx.strokeStyle = "rgba(189,233,255,.82)";
++          ctx.stroke();
++          ctx.restore();
+           ctx.save();
+           ctx.translate(sx, sy);
+           ctx.rotate(t * 1.2);
+@@ -1282,73 +1283,73 @@
+           ctx.setLineDash([]);
+           if (u.patrol >= 0) {
+             const [tx, ty] = v.toScreen(sim.map.x(u.patrol) + 0.5, sim.map.y(u.patrol) + 0.5);
+-            ctx.save();
+-            ctx.strokeStyle = "rgba(125,215,254,.82)";
+-            ctx.lineWidth = 1.5;
+-            ctx.setLineDash([6, 6]);
+-            ctx.beginPath();
+-            ctx.arc(tx, ty, R.WARSHIP_PATROL * s, 0, TAU);
+-            ctx.stroke();
+-            ctx.strokeStyle = "rgba(139,205,252,.9)";
++            ctx.save();
++            ctx.strokeStyle = "rgba(125,215,254,.82)";
++            ctx.lineWidth = 1.5;
++            ctx.setLineDash([6, 6]);
++            ctx.beginPath();
++            ctx.arc(tx, ty, R.WARSHIP_PATROL * s, 0, TAU);
++            ctx.stroke();
++            ctx.strokeStyle = "rgba(139,205,252,.9)";
+             ctx.lineWidth = 1.5;
+             ctx.setLineDash([]);
+             ctx.beginPath();
+-            ctx.arc(tx, ty, 5, 0, TAU);
+-            ctx.fillStyle = "#182c46";
+-            ctx.fill();
++            ctx.arc(tx, ty, 5, 0, TAU);
++            ctx.fillStyle = "#182c46";
++            ctx.fill();
+             ctx.stroke();
+-            this.tag(ctx, Math.max(50, Math.min(v.vw - 50, tx)), Math.max(11, ty - 16), tr("ship_patrol_point"));
+-            ctx.restore();
++            this.tag(ctx, Math.max(50, Math.min(v.vw - 50, tx)), Math.max(11, ty - 16), tr("ship_patrol_point"));
++            ctx.restore();
+           }
+         }
+       }
+-    }
++    }
+   }
+ 
+-  private drawLaunchWake(ctx:CanvasRenderingContext2D,v:View,vs:Vis,wx:number,wy:number,
+-    x:number,y:number,angle:number,t:number,moving:boolean,color:readonly [number,number,number],finish?:Finish):void {
+-    const path = vs.launchWake ??= [];
+-    const last=path.at(-1), gap=last?Math.hypot(wx-last.x,wy-last.y):Infinity;
+-    if(last && (gap>8 || t-last.at>1.10))path.length=0;
+-    while(path.length && t-path[0].at>1.1)path.shift();
+-    if(moving&&(!path.length||gap>.13||t-path[path.length-1].at>.08)){
+-      path.push({x:wx,y:wy,at:t});
+-      if(path.length>24)path.shift();
+-    }
+-    if(!path.length)return;
+-    const art=mapArtScale(v.scale);
+-    const hull=TRANSPORT_LENGTH*art, maxLength=58*art;
+-    const stern:[number,number]=[x-Math.cos(angle)*hull*.46,y-Math.sin(angle)*hull*.46];
+-    const points:[number,number][]=[stern];
+-    let length=0;
+-    for(let i=path.length-1;i>=0;i--){
+-      const p=v.toScreen(path[i].x,path[i].y), prev=points.at(-1)!;
+-      const d=Math.hypot(p[0]-prev[0],p[1]-prev[1]);
+-      // Samples still under the sprite would draw in front of the stern.
+-      if(points.length===1 && (p[0]-x)*Math.cos(angle)+(p[1]-y)*Math.sin(angle)>-hull*.46)continue;
+-      if(d<.6*art)continue;
+-      const room=maxLength-length;
+-      if(d>room){points.push([prev[0]+(p[0]-prev[0])*room/d,prev[1]+(p[1]-prev[1])*room/d]);length=maxLength;break;}
+-      points.push(p);length+=d;
+-    }
+-    if(moving && length<10*art) {
+-      // A short foam mark starts at the stern even before there are enough historical samples.
+-      points.length=1;
+-      points.push([stern[0]-Math.cos(angle)*13*art,stern[1]-Math.sin(angle)*13*art]);
+-    }
+-    if(points.length<2)return;
+-    const tail=points.at(-1)!;
+-    const tint=ownerInk(color), fades=1-Math.max(0,Math.min(1,(t-path.at(-1)!.at)/1.1));
+-    const bright=ctx.createLinearGradient(...stern,...tail);
+-    bright.addColorStop(0,"#eefbffff");bright.addColorStop(.38,tint+"d9");bright.addColorStop(1,tint+"00");
+-    const shade=ctx.createLinearGradient(...stern,...tail);
+-    shade.addColorStop(0,"#0a1d37bb");shade.addColorStop(1,"#0a1d3700");
+-    ctx.save();ctx.globalAlpha*=fades;ctx.lineCap="round";ctx.lineJoin="round";
+-    ctx.beginPath();ctx.moveTo(...stern);for(const p of points.slice(1))ctx.lineTo(...p);
+-    ctx.strokeStyle=shade;ctx.lineWidth=3.5*art;ctx.stroke();
+-    ctx.strokeStyle=bright;ctx.lineWidth=1.85*art;ctx.stroke();
+-    if(finish)finishTrail(ctx,points.slice().reverse(),finish,this.reduceMotion?0:t,1.35*art,true);
+-    ctx.restore();
++  private drawLaunchWake(ctx:CanvasRenderingContext2D,v:View,vs:Vis,wx:number,wy:number,
++    x:number,y:number,angle:number,t:number,moving:boolean,color:readonly [number,number,number],finish?:Finish):void {
++    const path = vs.launchWake ??= [];
++    const last=path.at(-1), gap=last?Math.hypot(wx-last.x,wy-last.y):Infinity;
++    if(last && (gap>8 || t-last.at>1.10))path.length=0;
++    while(path.length && t-path[0].at>1.1)path.shift();
++    if(moving&&(!path.length||gap>.13||t-path[path.length-1].at>.08)){
++      path.push({x:wx,y:wy,at:t});
++      if(path.length>24)path.shift();
++    }
++    if(!path.length)return;
++    const art=mapArtScale(v.scale);
++    const hull=TRANSPORT_LENGTH*art, maxLength=58*art;
++    const stern:[number,number]=[x-Math.cos(angle)*hull*.46,y-Math.sin(angle)*hull*.46];
++    const points:[number,number][]=[stern];
++    let length=0;
++    for(let i=path.length-1;i>=0;i--){
++      const p=v.toScreen(path[i].x,path[i].y), prev=points.at(-1)!;
++      const d=Math.hypot(p[0]-prev[0],p[1]-prev[1]);
++      // Samples still under the sprite would draw in front of the stern.
++      if(points.length===1 && (p[0]-x)*Math.cos(angle)+(p[1]-y)*Math.sin(angle)>-hull*.46)continue;
++      if(d<.6*art)continue;
++      const room=maxLength-length;
++      if(d>room){points.push([prev[0]+(p[0]-prev[0])*room/d,prev[1]+(p[1]-prev[1])*room/d]);length=maxLength;break;}
++      points.push(p);length+=d;
++    }
++    if(moving && length<10*art) {
++      // A short foam mark starts at the stern even before there are enough historical samples.
++      points.length=1;
++      points.push([stern[0]-Math.cos(angle)*13*art,stern[1]-Math.sin(angle)*13*art]);
++    }
++    if(points.length<2)return;
++    const tail=points.at(-1)!;
++    const tint=ownerInk(color), fades=1-Math.max(0,Math.min(1,(t-path.at(-1)!.at)/1.1));
++    const bright=ctx.createLinearGradient(...stern,...tail);
++    bright.addColorStop(0,"#eefbffff");bright.addColorStop(.38,tint+"d9");bright.addColorStop(1,tint+"00");
++    const shade=ctx.createLinearGradient(...stern,...tail);
++    shade.addColorStop(0,"#0a1d37bb");shade.addColorStop(1,"#0a1d3700");
++    ctx.save();ctx.globalAlpha*=fades;ctx.lineCap="round";ctx.lineJoin="round";
++    ctx.beginPath();ctx.moveTo(...stern);for(const p of points.slice(1))ctx.lineTo(...p);
++    ctx.strokeStyle=shade;ctx.lineWidth=3.5*art;ctx.stroke();
++    ctx.strokeStyle=bright;ctx.lineWidth=1.85*art;ctx.stroke();
++    if(finish)finishTrail(ctx,points.slice().reverse(),finish,this.reduceMotion?0:t,1.35*art,true);
++    ctx.restore();
+   }
+ 
+   private tag(ctx: CanvasRenderingContext2D, x: number, y: number, txt: string): void {
+@@ -1529,22 +1530,22 @@
+     ctx.globalAlpha = 0.7;
+     ctx.drawImage(FX.fire(), sx - Math.cos(ang) * L * 0.6 - L * 0.6, sy - Math.sin(ang) * L * 0.6 - L * 0.6, L * 1.2, L * 1.2);
+     ctx.restore();
+-    if (u.nk === R.N_MIRV) {
+-      const ink = ownerInk(color);
+-      this.mirvInk = ink;
+-      this.mirvPaint.set(u.uid,{x:wx,y:wy,ink,angle:ang,at:performance.now(),frameTime:this.t});
+-      if (!this.reduceMotion) {
+-        const points: [number,number][] = [];
+-        for(let i=Math.max(0,lo-22);i<=lo;i++)points.push(v.toScreen(u.ax[i],u.ay[i]));
+-        points.push([sx,sy]);
+-        if(points.length>1)mirvTrail(ctx,(u)=>{
+-          const z=Math.max(0,Math.min(1,u))*(points.length-1);
+-          const i=Math.min(points.length-2,Math.floor(z)), f=z-i, a=points[i], b=points[i+1];
+-          return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
+-        },1,true,ink);
+-      }
+-      if (carrierSprite(ctx,sx,sy,ang,this.t,this.reduceMotion)) return;
+-    }
++    if (u.nk === R.N_MIRV) {
++      const ink = ownerInk(color);
++      this.mirvInk = ink;
++      this.mirvPaint.set(u.uid,{x:wx,y:wy,ink,angle:ang,at:performance.now(),frameTime:this.t});
++      if (!this.reduceMotion) {
++        const points: [number,number][] = [];
++        for(let i=Math.max(0,lo-22);i<=lo;i++)points.push(v.toScreen(u.ax[i],u.ay[i]));
++        points.push([sx,sy]);
++        if(points.length>1)mirvTrail(ctx,(u)=>{
++          const z=Math.max(0,Math.min(1,u))*(points.length-1);
++          const i=Math.min(points.length-2,Math.floor(z)), f=z-i, a=points[i], b=points[i+1];
++          return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
++        },1,true,ink);
++      }
++      if (carrierSprite(ctx,sx,sy,ang,this.t,this.reduceMotion)) return;
++    }
+     drawMissile(ctx, sx, sy, ang, L, color, this.t, u.nk !== R.N_ATOM && !warhead);
+   }
+ 
+@@ -1624,38 +1625,38 @@
+         const q = 1 - t;
+         return [q * q * sx + 2 * q * t * bx + t * t * ex, q * q * sy + 2 * q * t * by + t * t * ey];
+       };
+-      const at = trail.phase;
+-      const ink = this.bursts.find(b=>b.kind==="split"&&b.x===trail.from.x&&b.y===trail.from.y)?.ink ?? this.mirvInk;
+-      mirvTrail(ctx,point,at,false,ink);
++      const at = trail.phase;
++      const ink = this.bursts.find(b=>b.kind==="split"&&b.x===trail.from.x&&b.y===trail.from.y)?.ink ?? this.mirvInk;
++      mirvTrail(ctx,point,at,false,ink);
+       const [x, y] = point(at);
+-      const [px,py]=point(Math.max(0,at-.015));
+-      ctx.globalAlpha=1;
+-      leadingSprite(ctx,x,y,Math.atan2(y-py,x-px),ink);
++      const [px,py]=point(Math.max(0,at-.015));
++      ctx.globalAlpha=1;
++      leadingSprite(ctx,x,y,Math.atan2(y-py,x-px),ink);
+     }
+     ctx.restore();
+   }
+ 
+   countryImpact(x: number, y: number, now: number): void {
+-    if (now - this.mirvShakeAt > 140) this.mirvShakeAt = now;
++    if (now - this.mirvShakeAt > 140) this.mirvShakeAt = now;
+     this.bursts.push({ kind: "country-burst", x, y, r: 10, t0: now, dur: 1560 });
+   }
+ 
+   drawBursts(ctx: CanvasRenderingContext2D, v: View, now: number): void {
+     const map = this.sim.map;
+-    if (!this.reduceMotion) {
+-      const waves = this.bursts.filter(b=>b.kind==="country-burst"&&now-b.t0>80&&now-b.t0<1120).slice(-5);
+-      if (waves.length) {
+-        const sample = this.mirvSample ??= document.createElement("canvas").getContext("2d",{alpha:false})!;
+-        const w=Math.ceil(v.vw), h=Math.ceil(v.vh), m=ctx.getTransform();
+-        if (sample.canvas.width!==w||sample.canvas.height!==h) { sample.canvas.width=w; sample.canvas.height=h; }
+-        sample.drawImage(ctx.canvas,m.e,m.f,w*m.a,h*m.d,0,0,w,h);
+-        for (const wave of waves) {
+-          const age=(now-wave.t0)/1000, p=Math.min(1,Math.max(0,(age-.08)/1.19));
+-          const [x,y]=v.toScreen(wave.x,wave.y);
+-          refraction(ctx,sample.canvas,x,y,age,6+43*(1-(1-p)**2.1));
+-        }
+-      }
+-    }
++    if (!this.reduceMotion) {
++      const waves = this.bursts.filter(b=>b.kind==="country-burst"&&now-b.t0>80&&now-b.t0<1120).slice(-5);
++      if (waves.length) {
++        const sample = this.mirvSample ??= document.createElement("canvas").getContext("2d",{alpha:false})!;
++        const w=Math.ceil(v.vw), h=Math.ceil(v.vh), m=ctx.getTransform();
++        if (sample.canvas.width!==w||sample.canvas.height!==h) { sample.canvas.width=w; sample.canvas.height=h; }
++        sample.drawImage(ctx.canvas,m.e,m.f,w*m.a,h*m.d,0,0,w,h);
++        for (const wave of waves) {
++          const age=(now-wave.t0)/1000, p=Math.min(1,Math.max(0,(age-.08)/1.19));
++          const [x,y]=v.toScreen(wave.x,wave.y);
++          refraction(ctx,sample.canvas,x,y,age,6+43*(1-(1-p)**2.1));
++        }
++      }
++    }
+     for (const s of this.sim.structures) {
+       if (s.kind !== R.S_LASER || this.sim.tick < this.sim.eclipseUntil) continue;
+       if (!s.shot) {
+@@ -1737,7 +1738,7 @@
+         continue;
+       }
+       const k = age / b.dur;
+-      if (k >= 1 && b.kind !== "flashring" && b.kind !== "naval-splash") continue;
++      if (k >= 1 && b.kind !== "flashring" && b.kind !== "naval-splash") continue;
+       const [sx, sy] = v.toScreen(b.x, b.y);
+       if (b.kind === "loss") {
+         keep.push(b);
+@@ -1966,22 +1967,22 @@
+           for (let i = 0; i < 8; i++) P.add(b.x, b.y, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, 2, 1, 1.5, FX.smokeLight(), Blend.Normal, 0.6, 0.5, 4);
+           this.bursts.push({ kind: "shock", x: b.x, y: b.y, r: 8, t0: now, dur: 450 });
+         }
+-      } else if (b.kind === "naval-splash") {
+-        this.splashParticles(b.x, b.y);
+-      } else if (b.kind === "naval-tracer") {
+-        keep.push(b);
+-        const [ox, oy] = v.toScreen(b.sx!, b.sy!);
+-        const dx = sx - ox, dy = sy - oy, distance = Math.hypot(dx, dy);
+-        const px = ox + dx * k, py = oy + dy * k;
+-        const tail = Math.min(6, distance * k), along = distance > 0 ? tail / distance : 0;
+-        ctx.save();
+-        ctx.strokeStyle = "#ffd381aa";
+-        ctx.lineWidth = 1.65;
+-        ctx.lineCap = "round";
+-        ctx.beginPath(); ctx.moveTo(px - dx * along, py - dy * along); ctx.lineTo(px, py); ctx.stroke();
+-        ctx.fillStyle = "#ffe6b4";
+-        ctx.fillRect(px - 1.7, py - 1.7, 3.4, 3.4);
+-        ctx.restore();
++      } else if (b.kind === "naval-splash") {
++        this.splashParticles(b.x, b.y);
++      } else if (b.kind === "naval-tracer") {
++        keep.push(b);
++        const [ox, oy] = v.toScreen(b.sx!, b.sy!);
++        const dx = sx - ox, dy = sy - oy, distance = Math.hypot(dx, dy);
++        const px = ox + dx * k, py = oy + dy * k;
++        const tail = Math.min(6, distance * k), along = distance > 0 ? tail / distance : 0;
++        ctx.save();
++        ctx.strokeStyle = "#ffd381aa";
++        ctx.lineWidth = 1.65;
++        ctx.lineCap = "round";
++        ctx.beginPath(); ctx.moveTo(px - dx * along, py - dy * along); ctx.lineTo(px, py); ctx.stroke();
++        ctx.fillStyle = "#ffe6b4";
++        ctx.fillRect(px - 1.7, py - 1.7, 3.4, 3.4);
++        ctx.restore();
+       } else if (b.kind === "tracer") {
+         keep.push(b);
+         const [ox, oy] = v.toScreen(b.sx!, b.sy!);
+@@ -1994,24 +1995,24 @@
+         ctx.restore();
+       } else if (b.kind === "split") {
+         keep.push(b);
+-        const seconds=age/1000, angle=b.angle??0;
+-        if(!this.reduceMotion&&seconds<.29){
+-          const p=Math.min(1,seconds/.29), drift=p*p*(3-2*p);
+-          for(const dir of [-1,1]){
+-            ctx.save();ctx.translate(sx,sy);ctx.rotate(angle);
+-            ctx.translate(dir*7*drift,dir*5*drift);ctx.rotate(dir*.32*drift);
+-            ctx.beginPath();ctx.rect(dir<0?-50:0,-24,50,48);ctx.clip();
+-            ctx.globalAlpha=1-drift;
+-            carrierSprite(ctx,0,0,0,b.frameTime??this.t,false);
+-            ctx.restore();
+-          }
++        const seconds=age/1000, angle=b.angle??0;
++        if(!this.reduceMotion&&seconds<.29){
++          const p=Math.min(1,seconds/.29), drift=p*p*(3-2*p);
++          for(const dir of [-1,1]){
++            ctx.save();ctx.translate(sx,sy);ctx.rotate(angle);
++            ctx.translate(dir*7*drift,dir*5*drift);ctx.rotate(dir*.32*drift);
++            ctx.beginPath();ctx.rect(dir<0?-50:0,-24,50,48);ctx.clip();
++            ctx.globalAlpha=1-drift;
++            carrierSprite(ctx,0,0,0,b.frameTime??this.t,false);
++            ctx.restore();
++          }
+         }
+-        separation(ctx,sx,sy,seconds,angle,b.ink??this.mirvInk,this.reduceMotion);
++        separation(ctx,sx,sy,seconds,angle,b.ink??this.mirvInk,this.reduceMotion);
+       } else if (b.kind === "country-burst") {
+         keep.push(b);
+-        const seed=Math.abs(b.x*.32+b.y*.21);
+-        if(!this.reduceMotion)historicalImpactTrim(ctx,sx,sy,age/1000,seed);
+-        impact(ctx,sx,sy,age/1000,seed,this.reduceMotion);
++        const seed=Math.abs(b.x*.32+b.y*.21);
++        if(!this.reduceMotion)historicalImpactTrim(ctx,sx,sy,age/1000,seed);
++        impact(ctx,sx,sy,age/1000,seed,this.reduceMotion);
+       } else if (b.kind === "rift") {
+         keep.push(b);
+         const base = b.r * v.scale;
