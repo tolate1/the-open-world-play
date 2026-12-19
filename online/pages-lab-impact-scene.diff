@@ -4666,3 +4666,75 @@ index a80efc7..d020dcd 100644
    }
  
    drawUnits(ctx: CanvasRenderingContext2D, v: View, alpha: number, selected: number): void {
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1000,7 +1000,7 @@
+           fill: Math.min(1, (s.ammo + (s.ammo < s.level && s.reloadAt > 0 ?
+             Math.max(0, Math.min(1, 1 - (s.reloadAt - sim.tick) / R.SAM_COOLDOWN_TICKS)) : 0)) / s.level),
+         };
+-        if (ready < capacity) this.capacityRim(ctx, sx, sy, u, badge, ready > 0, fill);
++        if (ready < capacity) this.capacityBadge(ctx, sx, sy, u, badge, ready > 0, fill);
+       }
+       if (s.level > 1) {
+         ctx.save();
+@@ -1023,22 +1023,50 @@
+     }
+   }
+ 
+-  private capacityRim(ctx: CanvasRenderingContext2D, x: number, y: number, u: number, badge: HTMLCanvasElement | undefined, ready: boolean, fill: number): void {
+-    // Follow the oval ink edge of the badge rather than adding an external frame.
+-    const scale = badge ? u / Math.max(badge.width, badge.height) : 1;
+-    const rx = badge ? badge.width * scale * .96 : u;
+-    const ry = badge ? badge.height * scale * .96 : u;
+-    const arc = (color: string, end: number) => {
++  private capacityBadge(ctx: CanvasRenderingContext2D, x: number, y: number, u: number, badge: HTMLCanvasElement | undefined, ready: boolean, fill: number): void {
++    // A dock-style status chip on the art's shoulder, not a rim around the building.
++    // All lengths are in the same fixed map units as the building and level number.
++    const k = badge ? u / Math.max(badge.width, badge.height) : 1;
++    const rx = badge ? badge.width * k : u;
++    const ry = badge ? badge.height * k : u;
++    const r = u * .43;
++    x += rx * .80;
++    y -= ry * .83;
++    const arc = (color: string, radius: number, width: number, progress=1) => {
+       ctx.strokeStyle = color;
++      ctx.lineWidth = width;
+       ctx.beginPath();
+-      ctx.ellipse(x, y, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + TAU * end);
++      ctx.arc(0, 0, radius, -Math.PI / 2, -Math.PI / 2 + TAU * progress);
+       ctx.stroke();
+     };
++
+     ctx.save();
+-    ctx.lineWidth = u * .085;
++    ctx.translate(x,y);
++    ctx.beginPath();
++    ctx.arc(0,r*.12,r,0,TAU);
++    ctx.fillStyle = "#07101980";
++    ctx.fill();
++
++    const glass = ctx.createLinearGradient(0,-r,0,r);
++    glass.addColorStop(0,"#364956");
++    glass.addColorStop(.52,"#253440");
++    glass.addColorStop(1,"#17242f");
++    ctx.beginPath();
++    ctx.arc(0,0,r,0,TAU);
++    ctx.fillStyle = glass;
++    ctx.fill();
++    arc("#09141e",r,r*.14);
++    arc("#8b9cab",r*.91,r*.07);
++
+     ctx.lineCap = "round";
+-    if (!ready) arc("#ad5259", 1);
+-    if (fill > 0) arc(ready ? "#a2ffd2" : "#ff8779", fill);
++    arc(ready ? "#526675" : "#91565b",r*.61,r*.22);
++    if (fill > 0) arc(ready ? "#9af4c7" : "#db8787",r*.61,r*.22,fill);
++
++    // Dock-like single ink mark; no second numeral to compete with the building level.
++    ctx.beginPath();
++    ctx.arc(0,0,r*.13,0,TAU);
++    ctx.fillStyle = ready ? "#b8efd5" : "#c58d92";
++    ctx.fill();
+     ctx.restore();
+   }
+ 
