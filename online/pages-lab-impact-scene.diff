@@ -5750,3 +5750,78 @@ index a80efc7..d020dcd 100644
        if (sx < -u || sy < -u || sx > v.vw + u || sy > v.vh + u) continue;
        ctx.fillStyle = o.id === this.me ? "#ffcc00" : "#f2f4f7";
        ctx.strokeStyle = "rgba(0,0,0,0.6)";
+--- a/src/client/gfx/factory-roads.ts
++++ b/src/client/gfx/factory-roads.ts
+@@ -148,9 +148,8 @@
+     ctx.save();
+     ctx.lineCap = "butt";
+     ctx.lineJoin = "miter";
+-    // Continuous right-angle carriageways from the reference, with a broader
+-    // material cross-section in our map palette. Width grows with the terrain.
+-    const width = Math.min(7.5,1.3+v.scale*.44);
++    // Two rails around a dark gap; short sleepers join the rails at fixed intervals.
++    const width = Math.min(9,1.35+v.scale*.61);
+     const pointsFor = (road:Road): readonly Point[] => {
+       const xy = (s: Structure): Point => [sim.map.x(s.tile)+.5,sim.map.y(s.tile)+.5];
+       return road.route?.points ?? [xy(road.a),xy(road.b)];
+@@ -171,23 +170,37 @@
+       trace(bed,points);
+       trace(surface,points);
+     }
+-    // Paint the whole bed before the surface so side roads join without seams.
+-    ctx.strokeStyle = "#374345";
+-    ctx.lineWidth = width;
+-    ctx.stroke(bed);
+-    ctx.strokeStyle = "#77796e";
+-    ctx.lineWidth = width*.79;
++    // Batch the outlines first so shared legs have a continuous rail bed.
++    ctx.strokeStyle = "#354145";
++    ctx.lineWidth = width+Math.max(.5,v.scale*.10);
+     ctx.stroke(bed);
+-    ctx.lineWidth = width*.57;
+-    const mixed = (v:number,base:number) => Math.round(base*.58+v*.42);
+-    const paint = (owner:number,path:Path2D) => {
++    const mixed = (v:number,base:number) => Math.round(base*.83+v*.17);
++    const ink = (owner:number) => {
+       const [r,g,b] = sim.owners[owner].color;
+-      ctx.strokeStyle = owner === me ? "#cbc6ae" : `rgb(${mixed(r,122)},${mixed(g,118)},${mixed(b,106)})`;
+-      ctx.stroke(path);
++      return owner===me ? "#f5f4ed" : `rgb(${mixed(r,220)},${mixed(g,219)},${mixed(b,210)})`;
+     };
+-    for (const [owner,path] of surfaces) if (owner !== me) paint(owner,path);
+-    const ownSurface = surfaces.get(me);
+-    if (ownSurface) paint(me,ownSurface);
++    const owners = [...surfaces.keys()].sort((a,b)=>Number(a===me)-Number(b===me));
++    const gap = width*.57;
++    // The pair is one mitered outline around the dark center; this keeps the
++    // inside and outside rails joined cleanly at each existing map corner.
++    ctx.lineWidth = width;
++    for (const owner of owners) {
++      ctx.strokeStyle = ink(owner);
++      ctx.stroke(surfaces.get(owner)!);
++    }
++    ctx.lineWidth = gap;
++    ctx.strokeStyle = "#4b5455";
++    ctx.stroke(bed);
++    ctx.lineWidth = gap+width*.10;
++    const tie = Math.max(.58,width*.15);
++    ctx.setLineDash([tie,width*.92]);
++    ctx.lineDashOffset = -tie/2;
++    for (const owner of owners) {
++      ctx.strokeStyle = ink(owner);
++      ctx.stroke(surfaces.get(owner)!);
++    }
++    ctx.setLineDash([]);
++    ctx.lineDashOffset = 0;
+     for (const road of this.roads) {
+       if (!road.trade) continue;
+       const finish = finishFor("rail",sim.owners[road.a.owner]?.loadout?.rail);
+@@ -198,7 +211,7 @@
+         for (const stop of [0,.33,.66,1]) gradient.addColorStop(stop,finishColor(finish,time,stop,.85));
+         ctx.strokeStyle = gradient;
+       } else ctx.strokeStyle = finishColor(finish,time,0,.8);
+-      ctx.lineWidth = width*.4;
++      ctx.lineWidth = width*.15;
+       ctx.setLineDash([width,width*1.5]);
+       ctx.lineDashOffset = -time*12;
+       const finishPath = new Path2D();
