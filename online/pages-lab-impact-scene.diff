@@ -1094,3 +1094,127 @@ index a80efc7..d020dcd 100644
      if(scene==="impact"){
        // Reuse the existing, isolated Arsenal gameplay vignette. Only listen
        // for presentation events; no changes to game rules or real matches.
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -47,6 +47,7 @@
+ const PHONE = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+ const PHONE_MAX_DPR = 1.5;
+ const PHONE_FRAME_MS = 32;
++const desktopSpawnCards = matchMedia("(hover: hover) and (pointer: fine) and (min-width: 800px) and (min-height: 480px)");
+ const DESKTOP_RADIAL_IRIS = "(hover: hover) and (pointer: fine) and (min-width: 701px) and (min-height: 531px)";
+ let radialDividerSequence = 0;
+ 
+@@ -2238,6 +2239,22 @@
+     return tt === R.T_MOUNTAIN ? t("t_mountain") : tt === R.T_HIGHLAND ? t("t_highland") : t("t_plains");
+   }
+ 
++  private positionDesktopSpawnReport(el: HTMLElement, sx: number, sy: number): void {
++    const gap = 16;
++    const edge = 8;
++    const width = el.offsetWidth, height = el.offsetHeight;
++    const x = sx + gap + width <= this.r.vw - edge ? sx + gap
++      : Math.max(edge, sx - width - gap);
++    const start = this.hud.spawn.getBoundingClientRect();
++    const header = this.el.querySelector<HTMLElement>(".match-header");
++    const top = (header?.getBoundingClientRect().bottom ?? 55) + edge;
++    const bottom = x < start.right + edge && x + width > start.left - edge
++      ? start.top - edge : this.r.vh - edge;
++    const y = sy + gap + height <= bottom ? sy + gap : sy - gap - height;
++    el.style.left = x + "px";
++    el.style.top = Math.max(top, Math.min(y, bottom - height)) + "px";
++  }
++
+   private hover(sx: number, sy: number): void {
+     if (this.menuEl || this.pointers.size > 0) return;
+     const now = performance.now();
+@@ -2258,18 +2275,24 @@
+     // position follows the cursor; the content refreshes on a new tile or every 300 ms
+     const spawnTip = sim.phase === "spawn" && owner === 0 && this.mode.k !== "build";
+     el.classList.toggle("hovercard-spawn", spawnTip);
+-    const w = Math.min(spawnTip ? 300 : 322, this.r.vw - 16);
+-    el.style.left = Math.min(sx + 18, this.r.vw - w - 8) + "px";
+-    const dock = this.el.querySelector<HTMLElement>(".dock");
+-    const bottom = this.r.vh - (dock?.offsetHeight ?? 100) - 172;
+-    const head = this.el.querySelector<HTMLElement>(".match-header");
+-    const top = (head?.offsetHeight ?? 55) + 52;
+-    if (bottom <= top || (this.r.vw < 940 && (sx < 185 || sx > this.r.vw - 185) && sy > this.r.vh - 240)) {
+-      this.hideHover();
++    const largeReport = spawnTip && desktopSpawnCards.matches;
++    if (!largeReport) {
++      const w = Math.min(spawnTip ? 300 : 322, this.r.vw - 16);
++      el.style.left = Math.min(sx + 18, this.r.vw - w - 8) + "px";
++      const dock = this.el.querySelector<HTMLElement>(".dock");
++      const bottom = this.r.vh - (dock?.offsetHeight ?? 100) - 172;
++      const head = this.el.querySelector<HTMLElement>(".match-header");
++      const top = (head?.offsetHeight ?? 55) + 52;
++      if (bottom <= top || (this.r.vw < 940 && (sx < 185 || sx > this.r.vw - 185) && sy > this.r.vh - 240)) {
++        this.hideHover();
++        return;
++      }
++      el.style.top = Math.max(top, Math.min(sy + 18, bottom)) + "px";
++    }
++    if (key === this.hoverKey && now - this.hoverAt < 300) {
++      if (largeReport) this.positionDesktopSpawnReport(el, sx, sy);
+       return;
+     }
+-    el.style.top = Math.max(top, Math.min(sy + 18, bottom)) + "px";
+-    if (key === this.hoverKey && now - this.hoverAt < 300) return;
+     this.hoverKey = key;
+     this.hoverAt = now;
+     const rows: (HTMLElement | string)[] = [];
+@@ -2320,6 +2343,7 @@
+     }
+     el.replaceChildren(...rows);
+     el.style.display = "";
++    if (largeReport) this.positionDesktopSpawnReport(el, sx, sy);
+   }
+ 
+   private closeMenu(): void {
+--- a/src/client/match-hud-zones.css
++++ b/src/client/match-hud-zones.css
+@@ -520,3 +520,45 @@
+   /* Clearance keeps the raised face away from the separator above it. */
+   :root .game .dock .deck-frame > .quick-dock-slots { padding-block-start: 7px; }
+ }
++
++/* On desktop both start cards share the same dimensions and type scale. */
++@media (hover: hover) and (pointer: fine) and (min-width: 800px) and (min-height: 480px) {
++  :root .game {
++    --spawn-card-width: clamp(440px, 34vw, 640px);
++    --spawn-card-height: 144px;
++    --spawn-card-title: clamp(23px, 1.65vw, 32px);
++    --spawn-card-body: clamp(16px, 1.02vw, 20px);
++  }
++  :root .game :is(.match-header > .spawnbar, .hovercard.hovercard-spawn) {
++    box-sizing: border-box;
++    width: var(--spawn-card-width);
++    min-height: var(--spawn-card-height);
++    padding: 14px clamp(18px, 1.4vw, 26px);
++    border-radius: 20px;
++    border-color: var(--match-glass-line);
++    background: var(--match-glass-dense);
++    color: var(--match-glass-ink);
++  }
++  :root .game .match-header > .right { grid-column: 3; grid-row: 1; }
++  :root .game .match-header > .spawnbar {
++    position: fixed;
++    inset: auto auto calc(22px + var(--safe-b)) 50%;
++    max-width: none;
++    transform: translateX(-50%);
++  }
++  :root .game .match-header > .spawnbar.invalid-spawn { border-color: var(--warning); }
++  :root .game .match-header > .spawnbar .spawn-message { flex: 1 1 auto; }
++  :root .game .match-header > .spawnbar :is(em, .spawn-subtitle) { font-size: var(--spawn-card-body); }
++  :root .game .match-header > .spawnbar .ring { width: 43px; height: 43px; flex-basis: 43px; }
++  :root .game .hovercard.hovercard-spawn {
++    display: grid;
++    align-content: center;
++    gap: 2px;
++  }
++  :root .game .match-header > .spawnbar .spawn-message b,
++  :root .game .hovercard-spawn .hc-head { font-size: var(--spawn-card-title); line-height: 1.12; }
++  :root .game .hovercard-spawn :is(.hc-nearby, .hc-act) {
++    font-size: var(--spawn-card-body);
++    line-height: 1.2;
++  }
++}
