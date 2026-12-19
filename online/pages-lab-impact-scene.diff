@@ -4738,3 +4738,188 @@ index a80efc7..d020dcd 100644
      ctx.restore();
    }
  
+--- a/src/client/country-burst-presentation.ts
++++ b/src/client/country-burst-presentation.ts
+@@ -53,7 +53,7 @@
+ 
+   update(now: number, view: View, mapWidth: number, dirty: readonly number[],
+     activeTargets: readonly number[], captureOwner: (tile: number) => number):
+-    { release: number[]; impact?: Point; trails: CountryTrail[] } {
++    { release: number[]; impact?: Point & { tile: number }; trails: CountryTrail[] } {
+     const release: number[] = [];
+     if (this.mixedEffects) {
+       this.mixedEffects = false;
+@@ -124,13 +124,13 @@
+         this.release(g, release);
+       } else if (next.length < 4) next.push({ group: g, point });
+     }
+-    let impact: Point | undefined;
++    let impact: (Point & { tile: number }) | undefined;
+     if (next.length && now >= this.nextAt) {
+       const ready = next.shift()!;
+       this.release(ready.group, release);
+       this.played.set(ready.group.key, now);
+       this.nextAt = now + BEAT_MS;
+-      impact = ready.point;
++      impact = { ...ready.point, tile: ready.group.tiles[0] };
+     }
+     const trails: CountryTrail[] = [];
+     const origin = this.origin;
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -75,6 +75,9 @@
+   private img: ImageData;
+   private px: Uint32Array;
+   private readonly paintedOwners: Uint16Array;
++  private readonly countryScars: Uint16Array;
++  private readonly recentCountryOwners = new Map<number, { source: number; until: number }>();
++  private hasCountryScar = false;
+   private readonly countryBurst = new CountryBurstPresentation();
+   private countryImpactAudible = false;
+   private countryTrails: CountryTrail[] = [];
+@@ -193,6 +196,7 @@
+     this.img = this.tctx.createImageData(W, H);
+     this.px = new Uint32Array(this.img.data.buffer);
+     this.paintedOwners = sim.owner.slice();
++    this.countryScars = new Uint16Array(sim.N);
+     this.refreshColors();
+     if (this.hasCaptureSkin) (this.surfaces ??= new SurfaceSkinRenderer()).syncOwnership(sim, this.surfaceOf, []);
+     for (let t = 0; t < sim.N; t++) this.paint(t);
+@@ -307,7 +311,7 @@
+     }
+     const o = sim.owner[t];
+     if (o === 0) {
+-      this.px[t] = sim.flags[t] & F_FALLOUT ? (150 << 24) | (40 << 16) | (200 << 8) | 70 : 0;
++      this.px[t] = !this.countryScars[t] && (sim.flags[t] & F_FALLOUT) ? (150 << 24) | (40 << 16) | (200 << 8) | 70 : 0;
+       return;
+     }
+     const network = this.networkOf[o];
+@@ -389,11 +393,29 @@
+     if (this.terrainBytes !== sim.map.bytes || this.pangaea) this.countryBurst.ordinaryEffect();
+     const footprints=this.otherImpactFootprints;
+     this.otherImpactFootprints=[];
+-    const staged = this.countryBurst.update(this.countryTime(fxNow), this, sim.W, d, activeCountry.map(s => s.target),
+-      tile => footprints.some(f=>sim.map.dist2(tile,f.tile)<=f.r*f.r) ? 0 : this.priorClearedOwner(tile));
++    const sceneTime = this.countryTime(fxNow);
++    for (const [target, meta] of this.recentCountryOwners)
++      if (meta.until < sceneTime) this.recentCountryOwners.delete(target);
++    for (const { source, target } of activeCountry)
++      this.recentCountryOwners.set(target, { source, until: sceneTime + 650 });
++    const ordinary = (tile: number) => footprints.some(f => sim.map.dist2(tile,f.tile)<=f.r*f.r);
++    // Mark provenance before any repaint (including neighbouring or off-screen cells).
++    if (this.hasCountryScar || this.recentCountryOwners.size) for (const tile of d) {
++      if (sim.owner[tile] || sim.flooded[tile] || !(sim.flags[tile] & F_FALLOUT)) {
++        this.countryScars[tile] = 0;
++      } else {
++        const match = this.recentCountryOwners.get(this.priorClearedOwner(tile));
++        if (match && !ordinary(tile)) {
++          this.countryScars[tile] = match.source + 1;
++          this.hasCountryScar = true;
++        }
++      }
++    }
++    const staged = this.countryBurst.update(sceneTime, this, sim.W, d, activeCountry.map(s => s.target),
++      tile => ordinary(tile) ? 0 : this.priorClearedOwner(tile));
+     this.countryTrails = staged.trails;
+     if (staged.impact) {
+-      this.world.countryImpact(staged.impact.x, staged.impact.y, fxNow);
++      this.world.countryImpact(staged.impact.x, staged.impact.y, fxNow, this.countryScars[staged.impact.tile] - 1);
+       this.countryImpactAudible = true;
+     }
+     if (sim.map.geography && d.length) this.campaignFrontiersDirty = true;
+@@ -504,9 +526,9 @@
+     this.dirtyBox = [Infinity, Infinity, -1, -1];
+   }
+ 
+-  private activeCountryPresentation(): readonly { readonly target: number }[] {
++  private activeCountryPresentation(): readonly { readonly target: number; readonly source: number }[] {
+     return (this.sim as unknown as {
+-      readonly countrySweeps?: readonly { readonly target: number }[];
++      readonly countrySweeps?: readonly { readonly target: number; readonly source: number }[];
+     }).countrySweeps ?? [];
+   }
+ 
+@@ -574,7 +596,10 @@
+           fallback = owner;
+         }
+       }
+-      this.countryBurst.split(this.countryTime(now), this.scale, f, fallback);
++      const at = this.countryTime(now);
++      if (fallback && !this.recentCountryOwners.has(fallback))
++        this.recentCountryOwners.set(fallback, { source: this.activeCountryPresentation().find(s => s.target === fallback)?.source ?? 0, until: at + 650 });
++      this.countryBurst.split(at, this.scale, f, fallback);
+     }
+     const impactDelays = pairedSinkDelays(list);
+     for (const [index, fx] of list.entries()) {
+@@ -1047,6 +1072,7 @@
+     }
+     const view = this;
+     const w = this.world;
++    if (!this.pangaea) w.drawCountryCraterMarks(ctx, view);
+     w.drawRails(ctx, view);
+     if (!this.pangaea) this.testPollutionScene?.draw(ctx,this.sim.map,view,this.sim.tick,w.reduceMotion || paused);
+     if (!this.pangaea && this.sim.cfg.chaos)
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -118,6 +118,7 @@
+   private mirvInk = "#f38138";
+   private mirvPaint = new Map<number, {x:number;y:number;ink:string;angle:number;at:number;frameTime:number}>();
+   private mirvShakeAt = -Infinity;
++  private countryCraterMarks: {x:number;y:number;ink:string;variant:number}[] = [];
+   constructor(private sim: Sim, private me: number) { prepareMirvArt(); }
+ 
+   // =========================================================================================
+@@ -1636,9 +1637,51 @@
+     ctx.restore();
+   }
+ 
+-  countryImpact(x: number, y: number, now: number): void {
++  countryImpact(x: number, y: number, now: number, source = 0): void {
+     if (now - this.mirvShakeAt > 140) this.mirvShakeAt = now;
+-    this.bursts.push({ kind: "country-burst", x, y, r: 10, t0: now, dur: 1560 });
++    const player = source > 0 ? this.sim.owners[source] : undefined;
++    const ink = player ? ownerInk(player.color) : this.mirvInk;
++    this.bursts.push({ kind: "country-burst", x, y, r: 10, t0: now, dur: 1560, ink });
++    if (this.countryCraterMarks.length === 104) this.countryCraterMarks.shift();
++    this.countryCraterMarks.push({x,y,ink,variant:(Math.floor(x)*13+Math.floor(y)*17)%11});
++  }
++
++  drawCountryCraterMarks(ctx: CanvasRenderingContext2D, v: View): void {
++    if (!this.countryCraterMarks.length) return;
++    const map = this.sim.map;
++    ctx.save();
++    for (const mark of this.countryCraterMarks) {
++      const col = Math.floor(mark.x), row = Math.floor(mark.y);
++      if (!map.inside(col,row)) continue;
++      const tile = map.tile(col,row);
++      if (!map.land[tile] || this.sim.flooded[tile]) continue;
++      const [x,y] = v.toScreen(mark.x,mark.y), r = (2.05 + mark.variant*.095)*v.scale;
++      if (x + 2*r < 0 || y + 2*r < 0 || x - 2*r > v.vw || y - 2*r > v.vh) continue;
++      ctx.save();
++      ctx.translate(x,y);
++      ctx.rotate((mark.variant-5)*.11);
++      const shade = ctx.createRadialGradient(-r*.14,r*.09,0,0,0,r*1.52);
++      shade.addColorStop(0,"#17171ae8");
++      shade.addColorStop(.37,"#272027dc");
++      shade.addColorStop(.64,"#493742b6");
++      shade.addColorStop(1,"#49374200");
++      ctx.fillStyle = shade;
++      ctx.beginPath();
++      for(let i=0;i<18;i++){
++        const a=i/18*TAU, reach=r*(1.12+.17*Math.sin(i*1.71+mark.variant)+.13*Math.cos(i*2.7));
++        const px=Math.cos(a)*reach, py=Math.sin(a)*reach*.84;
++        if(i) ctx.lineTo(px,py); else ctx.moveTo(px,py);
++      }
++      ctx.closePath();ctx.fill();
++      ctx.lineWidth=r*.11;
++      ctx.lineCap="round";
++      ctx.strokeStyle=mark.ink+"a3";
++      ctx.beginPath();ctx.ellipse(0,0,r*.78,r*.55,0,3.54,5.97);ctx.stroke();
++      ctx.strokeStyle="#201e24ab";
++      ctx.beginPath();ctx.ellipse(0,0,r*.71,r*.46,0,.33,2.95);ctx.stroke();
++      ctx.restore();
++    }
++    ctx.restore();
+   }
+ 
+   drawBursts(ctx: CanvasRenderingContext2D, v: View, now: number): void {
