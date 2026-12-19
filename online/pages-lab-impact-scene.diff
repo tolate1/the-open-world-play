@@ -1218,3 +1218,68 @@ index a80efc7..d020dcd 100644
 +    line-height: 1.2;
 +  }
 +}
+--- a/src/client/match-hud-zones.css
++++ b/src/client/match-hud-zones.css
+@@ -521,7 +521,7 @@
+   :root .game .dock .deck-frame > .quick-dock-slots { padding-block-start: 7px; }
+ }
+ 
+-/* Desktop start prompt and terrain report share dimensions and type scale. */
++/* Desktop: the floating terrain report stays roomy, while the start prompt hugs its copy. */
+ @media (hover: hover) and (pointer: fine) and (min-width: 800px) and (min-height: 480px) {
+   :root .game {
+     --spawn-card-width: clamp(440px, 34vw, 640px);
+@@ -531,10 +531,6 @@
+   }
+   :root .game :is(.match-header > .spawnbar, .hovercard.hovercard-spawn) {
+     box-sizing: border-box;
+-    width: var(--spawn-card-width);
+-    min-height: var(--spawn-card-height);
+-    padding: 14px clamp(18px, 1.4vw, 26px);
+-    border-radius: 20px;
+     border-color: var(--match-glass-line);
+     background: var(--match-glass-dense);
+     color: var(--match-glass-ink);
+@@ -543,19 +539,37 @@
+   :root .game .match-header > .spawnbar {
+     position: fixed;
+     inset: auto auto calc(22px + var(--safe-b)) 50%;
+-    max-width: none;
++    width: max-content;
++    min-height: 0;
++    max-width: min(560px, calc(100vw - 32px - var(--safe-l) - var(--safe-r)));
++    padding: 10px clamp(16px, 1.4vw, 22px);
++    gap: 12px;
++    border-radius: 16px;
+     transform: translateX(-50%);
+   }
+   :root .game .match-header > .spawnbar.invalid-spawn { border-color: var(--warning); }
+-  :root .game .match-header > .spawnbar .spawn-message { flex: 1 1 auto; }
+-  :root .game .match-header > .spawnbar :is(em, .spawn-subtitle) { font-size: var(--spawn-card-body); }
+-  :root .game .match-header > .spawnbar .ring { width: 43px; height: 43px; flex-basis: 43px; }
++  :root .game .match-header > .spawnbar .spawn-message {
++    display: grid;
++    gap: 4px;
++    flex: 0 1 auto;
++    overflow-wrap: anywhere;
++  }
++  :root .game .match-header > .spawnbar:not(:has(> :is(em, .ring):not([hidden]))) .spawn-message { text-align: center; }
++  :root .game .match-header > .spawnbar .spawn-subtitle { margin: 0; font-size: clamp(14px, 1vw, 17px); }
++  :root .game .match-header > .spawnbar > em { flex: none; font-size: 15px; }
++  :root .game .match-header > .spawnbar .ring { width: 39px; height: 39px; flex-basis: 39px; }
+   :root .game .hovercard.hovercard-spawn {
+     display: grid;
++    width: var(--spawn-card-width);
++    min-height: var(--spawn-card-height);
++    padding: 14px clamp(18px, 1.4vw, 26px);
++    border-radius: 20px;
+     align-content: center;
+     gap: 2px;
+   }
+-  :root .game .match-header > .spawnbar .spawn-message b,
++  :root .game .match-header > .spawnbar .spawn-message b {
++    font-size: clamp(22px, 1.5vw, 28px); line-height: 1.14; letter-spacing: 0;
++  }
+   :root .game .hovercard-spawn .hc-head { font-size: var(--spawn-card-title); line-height: 1.12; }
+   :root .game .hovercard-spawn :is(.hc-nearby, .hc-act) {
+     font-size: var(--spawn-card-body);
