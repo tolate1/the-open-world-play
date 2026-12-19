@@ -97,6 +97,7 @@ jobs:
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-studio-loading-atlas.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-mirv-reference-vfx.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-mirv-native-parity.diff"
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-mirv-stock-green.diff"
           cp -a online/sound-preview-update/. corresponding-source/public/sound-preview/
           mkdir -p corresponding-source/public/sound-studio
           cp -a online/sound-studio/. corresponding-source/public/sound-studio/

@@ -1,0 +1,79 @@
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -409,9 +409,11 @@
+         const prior = this.priorClearedOwner(tile);
+         const piece = arcade.find(f=>sim.map.dist2(tile,f.tile)<=f.r*f.r);
+         const match = this.recentCountryOwners.get(prior);
++        // Each live arcade piece is already a normal atom event. Keep the
++        // normal green tile paint; only the separate old sweep masks it.
+         if (piece) {
+-          this.countryScars[tile] = piece.source + 1;
+-          this.hasCountryScar = true;
++          this.countryScars[tile] = 0;
++          continue;
+         }
+         if (match && !ordinary(tile)) {
+           this.countryScars[tile] = match.source + 1;
+--- a/src/client/gfx/mirv-vfx.ts
++++ b/src/client/gfx/mirv-vfx.ts
+@@ -4,6 +4,12 @@
+ const tau=Math.PI*2;
+ let carrier: HTMLImageElement | undefined;
+ let dart: HTMLImageElement | undefined;
++let scorch: HTMLImageElement | undefined;
++function loadReferenceScorch():HTMLImageElement {
++ const img=new Image();
++ img.src=import.meta.env.BASE_URL+'sound-preview/cues/mint-scorch-v25.png';
++ return img;
++}
+ function asset(file:string): HTMLImageElement {
+  const img = new Image();
+  img.src = import.meta.env.BASE_URL+'tow-vfx/'+file;
+@@ -40,28 +46,19 @@
+  if(typeof Image==='undefined')return;
+  carrier??=asset('carrier-roll.webp');
+  dart??=asset('dart-a.png');
++ scorch??=loadReferenceScorch();
+ }
+ // Phase-two reference paint from the archived "Союз Америк" site. Everything
+ // here is in logical screen pixels and cannot affect the game simulation.
+ // Shared, persistent map decal. Paint only; the engine's existing game
+ // event supplies the point and the underlying map state is not changed here.
+-export function drawReferenceScorch(ctx:CanvasRenderingContext2D,x:number,y:number,r:number,seed:number,ink:string):void {
+- ctx.save();ctx.translate(x,y);
+- const shade=ctx.createRadialGradient(-r*.08,r*.03,0,0,0,r*1.41);
+- shade.addColorStop(0,"#282530f5");shade.addColorStop(.43,"#3d323de8");
+- shade.addColorStop(.73,"#493640c2");shade.addColorStop(1,"#49364000");
+- ctx.fillStyle=shade;ctx.beginPath();
+- for(let i=0;i<32;i++){
+-  const a=i/32*tau,rad=r*(1.15+.15*Math.sin(i*2.39+seed)+.16*Math.sin(i*.94+seed*.8));
+-  if(i)ctx.lineTo(Math.cos(a)*rad,Math.sin(a)*rad*.90);else ctx.moveTo(Math.cos(a)*rad,Math.sin(a)*rad*.90);
+- }
+- ctx.closePath();ctx.fill();
+- for(let i=0;i<16;i++){
+-  const a=i*2.39996+seed, q=.61+(i%7)*.10;
+-  ctx.fillStyle=i%4===0?ink+"70":i%3===0?"#9b694873":"#3d323d73";
+-  const size=Math.max(.65,r*(.11+(i%3)*.035));
+-  ctx.beginPath();ctx.ellipse(Math.cos(a)*r*q,Math.sin(a)*r*q*.845,size,size*.71,a,0,tau);ctx.fill();
+- }
++export function drawReferenceScorch(ctx:CanvasRenderingContext2D,x:number,y:number,r:number,seed:number):void {
++ const img=scorch??=loadReferenceScorch();
++ if(!img.complete||!img.naturalWidth)return;
++ const sprite=72,index=seed%4,d=r*2.62;
++ ctx.save();
++ ctx.imageSmoothingEnabled=false;
++ ctx.drawImage(img,index*sprite,0,sprite,sprite,x-d/2,y-d/2,d,d);
+  ctx.restore();
+ }
+ export function referenceImpactScale(nearestVisiblePx:number):number {
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1717,7 +1717,7 @@
+       if (!map.land[tile] || this.sim.flooded[tile]) continue;
+       const [x,y] = v.toScreen(mark.x,mark.y), r = (mark.series?7.2+mark.variant*.16:2.05+mark.variant*.095)*v.scale;
+       if (x + 2*r < 0 || y + 2*r < 0 || x - 2*r > v.vw || y - 2*r > v.vh) continue;
+-      if(mark.series){drawReferenceScorch(ctx,x,y,r,mark.variant,mark.ink);continue;}
++      if(mark.series){drawReferenceScorch(ctx,x,y,r,mark.variant);continue;}
+       ctx.save();
+       ctx.translate(x,y);
+       ctx.rotate((mark.variant-5)*.11);
