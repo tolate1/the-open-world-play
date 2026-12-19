@@ -3007,3 +3007,122 @@ index a80efc7..d020dcd 100644
 +}
 +
 +console.log("Charge QA: levels 1, 2 and 10; consuming during recharge, exact-tick refill, full recharge, and opt-in relay compatibility.");
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -992,62 +992,25 @@
+         }
+-        if (s.ammo <= 0) this.reloadRing(ctx, sx, sy, u, s.reloadAt, R.SAM_COOLDOWN_TICKS);
+-      } else if (s.kind === R.S_SILO) {
+-        const charges = sim.siloChargeStatus(s);
+-        if (badge && charges.ready > 0) {
+-          // Status dot lives outside the silhouette so the white glyph stays legible.
+-          ctx.fillStyle = "#ffc287";
+-          ctx.strokeStyle = "#231a24";
+-          ctx.lineWidth = Math.max(1, u * .08);
+-          ctx.beginPath();
+-          ctx.arc(sx + u * .83, sy - u * .76, Math.max(1.6, u * .13), 0, TAU);
+-          ctx.fill();
+-          ctx.stroke();
+-        } else if (charges.ready > 0) {
+-          // armed: a warhead tip with a pulsing glow
+-          ctx.save();
+-          ctx.globalCompositeOperation = "lighter";
+-          ctx.globalAlpha = 0.35 + 0.25 * Math.sin(t * 4 + s.sid);
+-          ctx.drawImage(FX.ember(), sx - u * 0.7, sy - u * 0.7, u * 1.4, u * 1.4);
+-          ctx.restore();
+-          ctx.fillStyle = "#e5483b";
+-          ctx.beginPath();
+-          ctx.arc(sx, sy, u * 0.26, 0, TAU);
+-          ctx.fill();
+-          ctx.fillStyle = "#ffffff";
+-          ctx.beginPath();
+-          ctx.arc(sx - u * 0.08, sy - u * 0.08, u * 0.08, 0, TAU);
+-          ctx.fill();
+-        }
+-        if (s.owner === this.me && charges.fill < 1) {
+-          ctx.strokeStyle = "rgba(255,255,255,0.28)";
+-          ctx.lineWidth = u * .12;
+-          ctx.beginPath();
+-          ctx.arc(sx, sy, u * 1.12, 0, TAU);
+-          ctx.stroke();
+-          if (charges.fill > 0) {
+-            ctx.strokeStyle = "rgba(255,255,255,0.85)";
+-            ctx.beginPath();
+-            ctx.arc(sx, sy, u * 1.12, -Math.PI / 2, -Math.PI / 2 + TAU * charges.fill);
+-            ctx.stroke();
+-          }
+-        } else if (s.owner !== this.me && charges.ready === 0) this.reloadRing(ctx, sx, sy, u, s.reloadAt, R.SILO_COOLDOWN_TICKS);
+       }
+-      // level pips
++      const gauge = s.kind === R.S_SAM || s.kind === R.S_SILO;
++      if (gauge) {
++        const { ready, fill } = s.kind === R.S_SILO ? sim.siloChargeStatus(s) : {
++          ready: s.ammo,
++          fill: Math.min(1, (s.ammo + (s.ammo < s.level && s.reloadAt > 0 ?
++            Math.max(0, Math.min(1, 1 - (s.reloadAt - sim.tick) / R.SAM_COOLDOWN_TICKS)) : 0)) / s.level),
++        };
++        this.capacityRing(ctx, sx, sy, u, ready > 0, fill);
++      }
+       if (s.level > 1) {
+-        const n = Math.min(s.level, 6);
+-        for (let i = 0; i < n; i++) {
+-          ctx.fillStyle = "#ffffff";
+-          ctx.strokeStyle = "rgba(0,0,0,0.6)";
+-          ctx.lineWidth = 1;
+-          ctx.beginPath();
+-          ctx.arc(sx + (i - (n - 1) / 2) * u * 0.32, sy + u * 1.12, Math.max(1.6, u * 0.12), 0, TAU);
+-          ctx.fill();
+-          ctx.stroke();
+-        }
+-        if (s.level > 6) {
+-          ctx.font = uiCanvasFont(`700 ${Math.max(9, u * 0.5)}px`);
+-          ctx.textAlign = "center";
+-          ctx.fillStyle = "#fff";
+-          ctx.fillText(String(s.level), sx, sy + u * 1.7);
+-        }
++        ctx.save();
++        ctx.font = uiCanvasFont(`800 ${u * .82}px`);
++        ctx.textAlign = "center";
++        ctx.textBaseline = "top";
++        ctx.lineJoin = "round";
++        ctx.lineWidth = u * .16;
++        ctx.strokeStyle = "#182331";
++        ctx.fillStyle = "#fff";
++        const y = sy + u * (gauge ? 1.49 : 1.16);
++        ctx.strokeText(String(s.level), sx, y);
++        ctx.fillText(String(s.level), sx, y);
++        ctx.restore();
+       }
+@@ -1060,2 +1023,21 @@
+ 
++  private capacityRing(ctx: CanvasRenderingContext2D, x: number, y: number, u: number, ready: boolean, fill: number): void {
++    const radius = u * 1.26;
++    const ring = (color: string, width: number, end: number) => {
++      ctx.strokeStyle = color;
++      ctx.lineWidth = u * width;
++      ctx.beginPath();
++      ctx.arc(x, y, radius, -Math.PI / 2, -Math.PI / 2 + TAU * end);
++      ctx.stroke();
++    };
++    ctx.save();
++    ctx.lineCap = "butt";
++    ring("#172431", .24, 1);
++    // Empty stays visibly red even during the first refill. The lighter arc
++    // tracks the actual fraction of total capacity, not just the next charge.
++    ring(ready ? "#354854" : "#c84f53", .16, 1);
++    if (fill > 0) ring(ready ? "#64ee98" : "#ff9c91", .16, fill);
++    ctx.restore();
++  }
++
+   private reloadRing(ctx: CanvasRenderingContext2D, sx: number, sy: number, u: number, reloadAt: number, total: number): void {
+@@ -2093,5 +2075,9 @@
+       if (!o.alive || o.spawnTile < 0 || o.kind === R.KIND_TRIBE || sim.owner[o.spawnTile] !== o.id) continue;
+-      const [sx, sy] = v.toScreen(sim.map.x(o.spawnTile) + 0.5, sim.map.y(o.spawnTile) + 0.5);
++      const [sx, tileY] = v.toScreen(sim.map.x(o.spawnTile) + 0.5, sim.map.y(o.spawnTile) + 0.5);
+       const art = mapArtScale(v.scale);
+       const u = 6.6 * art;
++      // A building can share the capital's tile. Keep the capital marker clear
++      // of the glyph and capacity ring in the same world-sized transform.
++      const building = sim.structById.get(sim.structAt[o.spawnTile] - 1);
++      const sy = building && !building.dead ? tileY - structureSize(building.kind) * art * .71 - u : tileY;
+       if (sx < -u || sy < -u || sx > v.vw + u || sy > v.vh + u) continue;
