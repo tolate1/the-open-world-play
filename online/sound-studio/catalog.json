@@ -28,11 +28,21 @@
     },
     {
       "id": "scene-mirv",
-      "title": "MIRV · полная сцена",
-      "sceneTitle": "MIRV · полная сцена",
+      "title": "MIRV · архивный звук",
+      "sceneTitle": "MIRV · сравнение с архивом",
       "scene": "country-strike",
       "category": "Сцены целиком",
       "fullMix": true
+    },
+    {
+      "id": "scene-piece-validation",
+      "title": "MIRV · отдельные попадания",
+      "category": "Сцены целиком",
+      "scene": "country-strike",
+      "sceneTitle": "Карта меняется только после отдельных попаданий",
+      "fullMix": true,
+      "arcadePieces": true,
+      "description": "Та же механика, что в одиночном матче: игра меняет клетки только после отдельных попаданий."
     },
     {
       "id": "tap",

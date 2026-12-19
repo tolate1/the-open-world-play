@@ -5902,3 +5902,431 @@ index a80efc7..d020dcd 100644
      ctx.stroke(bed);
      ctx.lineWidth = gap+width*.10;
      const tie = Math.max(.58,width*.15);
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -67,6 +67,8 @@
+   cargoVeteranV7?: boolean;
+   /** Optional relay capability: credit due charge before spending it. */
+   chargeRefillV1?: boolean;
++  /** Opt-in to independent arcade board events. Never inferred for a network match. */
++  arcadePieceEventsV1?: boolean;
+   /** ticks of the spawn phase in multiplayer */
+   spawnTicks?: number;
+   chaos?: boolean;
+@@ -93,7 +95,7 @@
+ 
+ export type Fx =
+   | { k: "tactical"; tile: number; r: number; effect: "emp" | "dome" | "gravity" | "cyber" | "orbital" | "bunker"; duration?: number; troops?: number }
+-  | { k: "nuke"; tile: number; r: number; owner?: number; nk?: number; artilleryImpact?: boolean }
++  | { k: "nuke"; tile: number; r: number; owner?: number; nk?: number; artilleryImpact?: boolean; arcadePiece?: boolean }
+   | { k: "intercept"; x: number; y: number; sx: number; sy: number; owner: number }
+   | { k: "meteor_impact" | "volcano" | "machine_rift"; tile: number; r: number }
+   | { k: "launch"; tile: number; owner: number; silo?: boolean }
+--- a/src/core/sim.ts
++++ b/src/core/sim.ts
+@@ -198,6 +198,7 @@
+   cargoRaidAt?: number;
+   carrier?: boolean;
+   gravityShifted?: boolean;
++  arcadePiece?: boolean;
+   // nukes: arc
+   nk: number;
+   ax: number[];
+@@ -795,6 +796,7 @@
+       this.marineDebris?.advance(this.tick);
+       this.unitsTick();
+       this.advanceCountrySweeps();
++      this.advanceArcadePieces();
+       this.structuresTick();
+       this.ai.tick(this);
+       if (this.tick % 10 === 0) this.checkDeaths();
+@@ -5318,10 +5320,11 @@
+     return !s.dead && s.owner !== id && !this.allied(id, s.owner) && this.map.dist2(s.tile, tile) <= PULSE.radius ** 2;
+   }
+ 
+-  private spawnNuke(owner: number, kind: number, from: number, to: number, gravityShifted = false): void {
++  private spawnNuke(owner: number, kind: number, from: number, to: number, gravityShifted = false, arcadePiece = false): void {
+     const map = this.map;
+     const u = this.newUnit(R.U_NUKE, owner, map.x(from) + 0.5, map.y(from) + 0.5);
+     u.nk = kind;
++    if (arcadePiece) u.arcadePiece = true;
+     u.gravityShifted = gravityShifted;
+     u.srcTile = from;
+     u.target = to;
+@@ -5347,7 +5350,7 @@
+         const py = clamp(Math.floor(u.y), 0, this.map.H - 1);
+         const from = this.map.tile(px, py);
+         if (from !== field.gravityTarget) {
+-          this.spawnNuke(u.owner, u.nk, from, field.gravityTarget, true);
++          this.spawnNuke(u.owner, u.nk, from, field.gravityTarget, true, u.arcadePiece);
+           this.killUnit(u);
+           return;
+         }
+@@ -5404,7 +5407,7 @@
+           if (this.pulseHits(u.owner, s, u.target)) this.destroyStructure(s);
+         }
+       } else {
+-        this.blast(u.owner, u.nk, u.target);
++        this.blast(u.owner, u.nk, u.target, !!u.arcadePiece);
+         if (u.nk === R.N_MEGA) this.jamAirDefense(u.owner, u.target);
+       }
+     }
+@@ -5433,11 +5436,43 @@
+     return this.map.land[tile] === 1 && target > 0 && target !== owner && !this.allied(owner, target);
+   }
+ 
++  // Local board-event preview. These generic grid offsets are art/map cells,
++  // not geographic coordinates; no country mask, camera or coverage search.
++  private arcadePieces: { owner: number; from: number; to: number; at: number }[] = [];
++
++  hasArcadePieces(owner: number): boolean {
++    return this.arcadePieces.some(p => p.owner === owner) ||
++      this.units.some(u => !u.dead && u.kind === R.U_NUKE && u.arcadePiece && u.owner === owner);
++  }
++
++  private advanceArcadePieces(): void {
++    if (!this.arcadePieces.length) return;
++    this.arcadePieces = this.arcadePieces.filter(piece => {
++      if (piece.at > this.tick) return true;
++      this.spawnNuke(piece.owner, R.N_ATOM, piece.from, piece.to, false, true);
++      return false;
++    });
++  }
++
+   private readonly countrySweeps: { source: number; target: number; cursor: number }[] = [];
+ 
+   private splitMirv(u: Unit): void {
+     if (!this.hostileTerritory(u.owner, u.target)) return;
+     const target = this.owner[u.target];
++    if (this.cfg.arcadePieceEventsV1) {
++      this.fx.push({ k: "split", x: u.x, y: u.y, target });
++      const map = this.map, x = map.x(u.target), y = map.y(u.target);
++      const from = map.tile(Math.floor(u.x),Math.floor(u.y));
++      const gap = 20;
++      const board: number[] = [];
++      for (let row=-2;row<=2;row++) for (let col=-2;col<=2;col++) {
++        const px=x+col*gap, py=y+row*gap;
++        if(map.inside(px,py)) board.push(map.tile(px,py));
++      }
++      for(const [i,tile] of board.entries())
++        this.arcadePieces.push({owner:u.owner,from,to:tile,at:this.tick+4+Math.floor(i*.8)});
++      return;
++    }
+     if (this.countrySweeps.some(sweep => sweep.target === target)) return;
+     this.fx.push({ k: "split", x: u.x, y: u.y, target });
+     this.countrySweeps.push({ source: u.owner, target, cursor: 0 });
+@@ -5469,7 +5504,7 @@
+     if (sweep.cursor >= this.N || this.owners[target].tiles <= 0) this.countrySweeps.shift();
+   }
+ 
+-  private blast(owner: number, kind: number, tile: number): void {
++  private blast(owner: number, kind: number, tile: number, arcadePiece = false): void {
+     const map = this.map;
+     const inner = R.NUKE_INNER[kind];
+     const outer = R.NUKE_OUTER[kind];
+@@ -5480,7 +5515,7 @@
+     const domes = [...this.tacticalFields].filter(s => s.kind === R.S_DOME && this.tacticalReady(s) &&
+       this.fieldActive(s) && s.fieldHp! > 0 && map.dist2(s.tile, tile) <= (outer + TACTICAL.dome.radius) ** 2);
+     const covered = (id: number, t: number) => domes.some(s => s.owner === id && map.dist2(t, s.tile) <= TACTICAL.dome.radius ** 2);
+-    if (showBlast && !covered(this.owner[tile], tile)) this.fx.push({ k: "nuke", tile, r: outer, owner, nk: kind });
++    if (showBlast && !covered(this.owner[tile], tile)) this.fx.push({ k: "nuke", tile, r: outer, owner, nk: kind, ...(arcadePiece ? { arcadePiece:true } : {}) });
+     for (const dome of domes) {
+       dome.fieldHp = 0;
+       dome.fieldUntil = this.tick;
+--- a/src/client/arsenal-stock-scenarios.ts
++++ b/src/client/arsenal-stock-scenarios.ts
+@@ -39,13 +39,13 @@
+ }
+ 
+ /** Isolated match using the normal game engine. Outcomes come from simulation state, never a timer alone. */
+-export function stockScene(map: GameMap, id: string, names: [string, string], audition?: "near" | "middle" | "far", surface?: "water") {
++export function stockScene(map: GameMap, id: string, names: [string, string], audition?: "near" | "middle" | "far", surface?: "water", arcadePieceEventsV1 = false) {
+   const build = STOCK_BUILDS.find(key => key === id);
+   const strike = /^n\d+$/.test(id) ? Number(id.slice(1)) : undefined;
+   if (!build && (strike === undefined || !R.isPlayableStrike(strike))) throw new Error("Unsupported Arsenal tutorial " + id);
+ 
+   function create(): Sim {
+-    const sim = new Sim(map, { seed: 70, mode: "mp", map: map.id, difficulty: 1, tribes: 0, nations: 0,
++    const sim = new Sim(map, { seed: 70, mode: "mp", map: map.id, difficulty: 1, tribes: 0, nations: 0, arcadePieceEventsV1,
+       // Volcano placement enforces Chaos. Other tutorials must not draw Chaos events.
+       chaos: build === "volcano",
+       humans: [{ uid: "training-player", name: names[0],
+@@ -282,7 +282,7 @@
+     if (build === "sam" && effects.some(f => f.k === "intercept" && f.owner === PLAYER)) finish("intercept");
+     if (build === "volcano" && enemy?.dead && effects.some(f => f.k === "volcano")) finish("eruption");
+     if (strike === R.N_PULSE && enemy?.dead && sim.owners[RIVAL].tiles === startTiles) finish("pulse");
+-    if (strike === R.N_MIRV && sim.owners[RIVAL].tiles < startTiles && sim.tick > tickEnd + 20) finish("territory", startTiles - sim.owners[RIVAL].tiles);
++    if (strike === R.N_MIRV && sim.owners[RIVAL].tiles < startTiles && sim.tick > tickEnd + 20 && (!arcadePieceEventsV1 || !sim.hasArcadePieces(PLAYER))) finish("territory", startTiles - sim.owners[RIVAL].tiles);
+     if (enemy?.dead && effects.some(f => f.k === "nuke" || f.k === "meteor_impact") && build !== "volcano" && strike !== R.N_PULSE && strike !== R.N_MIRV)
+       finish(build === "silo" ? "silo" : "damage");
+     if (stage === "watch" && sim.tick >= deadline) stage = "failed";
+--- a/src/client/audio-lab-match.ts
++++ b/src/client/audio-lab-match.ts
+@@ -9,6 +9,7 @@
+ export type LabRuntime = {
+   signal?: AbortSignal;
+   surface?: "water";
++  arcadePieces?: boolean;
+   variant?: "hydrogen";
+   now: () => number;
+   requestFrame: (draw: FrameRequestCallback) => unknown;
+@@ -34,13 +35,13 @@
+       // Same client, simulation, and renderer as a normal match. This does
+       // not reuse the separate laboratory's scripted sequence of impacts.
+       const map=stockTerrain(world);
+-      const replay=stockScene(map,"n"+N_MIRV,["Вы","Соперник"]);
++      const replay=stockScene(map,"n"+N_MIRV,["Вы","Соперник"],undefined,undefined,runtime?.arcadePieces);
+       replay.sim.mirvsLaunched=1; // the screenshot shows the second-launch price: 40M
+       const r=new Renderer(canvas,replay.sim,"earth",1,2,true,clock);
+       r.world.reduceMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
+       const resize=()=>{r.resize();r.centerOn(replay.tile,Math.max(1.3,Math.min(3.4,r.vw/133,r.vh/91)));};
+       resize();addEventListener("resize",resize,{signal:runtime?.signal});
+-      let began=false, next=0, split=false, beats=0, opened=false, flightEnded=false;
++      let began=false, next=0, split=false, beats=0, opened=false, flightEnded=false, finishedAt=0;
+       const started=clock();
+       status.textContent="Шахта готова";
+       message("audio-lab-ready");
+@@ -57,6 +58,11 @@
+           if(!opened&&events.some(f=>f.k==="launch"&&f.silo)){
+             opened=true;message("audio-lab-country-launch");
+           }
++          if (runtime?.arcadePieces && events.some(f=>f.k==="nuke" && f.arcadePiece)) {
++            const impacts=events.filter(f=>f.k==="nuke" && f.arcadePiece).length;
++            beats+=impacts;status.textContent="Отдельные попадания · "+beats;
++            for(let i=0;i<impacts;i++)message("audio-lab-country-beat",{beats});
++          }
+           if(!split&&events.some(f=>f.k==="split")){
+             split=true;status.textContent="Разделение";message("audio-lab-split");
+           }
+@@ -66,10 +72,10 @@
+           status.textContent="Раздельные вспышки · "+(++beats);
+           message("audio-lab-country-beat",{beats});
+         }
+-        if(split&&beats&&!r.countryPresentationPending(now)&&!flightEnded){
+-          flightEnded=true;message("audio-lab-country-flight-ended");
+-        }
+-        if(now-started<12500)frameRequest(draw);
++        if(split&&beats&&!(runtime?.arcadePieces?replay.sim.hasArcadePieces(1):r.countryPresentationPending(now))&&!flightEnded){
++          flightEnded=true;finishedAt=now;message("audio-lab-country-flight-ended");
++        }
++        if(now-started<12500 && (!runtime?.arcadePieces || !finishedAt || now-finishedAt<2600))frameRequest(draw);
+         else{if(!flightEnded)message("audio-lab-country-flight-ended");removeEventListener("resize",resize);status.textContent=beats?"Сцена завершена":"Последовательность не показана";message(beats?"audio-lab-ended":"audio-lab-error");}
+       };
+       frameRequest(draw);return;
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -81,6 +81,7 @@
+   private readonly countryBurst = new CountryBurstPresentation();
+   private countryImpactAudible = false;
+   private countryTrails: CountryTrail[] = [];
++  private arcadeFootprints: { tile:number; r:number; source:number }[] = [];
+   private otherImpactFootprints: { tile:number; r:number }[] = [];
+   private colors: Uint32Array = new Uint32Array(1);
+   private borderColors: Uint32Array = new Uint32Array(1);
+@@ -391,6 +392,7 @@
+     // Only read the existing active territory transition. The client never writes to it.
+     const activeCountry = this.activeCountryPresentation();
+     if (this.terrainBytes !== sim.map.bytes || this.pangaea) this.countryBurst.ordinaryEffect();
++    const arcade = this.arcadeFootprints;this.arcadeFootprints=[];
+     const footprints=this.otherImpactFootprints;
+     this.otherImpactFootprints=[];
+     const sceneTime = this.countryTime(fxNow);
+@@ -400,11 +402,17 @@
+       this.recentCountryOwners.set(target, { source, until: sceneTime + 650 });
+     const ordinary = (tile: number) => footprints.some(f => sim.map.dist2(tile,f.tile)<=f.r*f.r);
+     // Mark provenance before any repaint (including neighbouring or off-screen cells).
+-    if (this.hasCountryScar || this.recentCountryOwners.size) for (const tile of d) {
++    if (this.hasCountryScar || this.recentCountryOwners.size || arcade.length) for (const tile of d) {
+       if (sim.owner[tile] || sim.flooded[tile] || !(sim.flags[tile] & F_FALLOUT)) {
+         this.countryScars[tile] = 0;
+       } else {
+-        const match = this.recentCountryOwners.get(this.priorClearedOwner(tile));
++        const prior = this.priorClearedOwner(tile);
++        const piece = arcade.find(f=>sim.map.dist2(tile,f.tile)<=f.r*f.r);
++        const match = this.recentCountryOwners.get(prior);
++        if (piece) {
++          this.countryScars[tile] = piece.source + 1;
++          this.hasCountryScar = true;
++        }
+         if (match && !ordinary(tile)) {
+           this.countryScars[tile] = match.source + 1;
+           this.hasCountryScar = true;
+@@ -581,6 +589,8 @@
+     // newly changed cells inside its actual footprint should repaint immediately.
+     for(const f of list) if((f.k==="nuke"&&f.nk!==R.N_WARHEAD)||f.k==="meteor_impact"||f.k==="volcano")
+       this.otherImpactFootprints.push({tile:f.tile,r:f.r});
++    for (const f of list) if (f.k==="nuke"&&f.arcadePiece)
++      this.arcadeFootprints.push({tile:f.tile,r:f.r,source:f.owner??0});
+     const splits = list.filter(f => f.k === "split");
+     for (const f of splits) {
+       let fallback = f.target ?? 0;
+@@ -599,7 +609,7 @@
+       const at = this.countryTime(now);
+       if (fallback && !this.recentCountryOwners.has(fallback))
+         this.recentCountryOwners.set(fallback, { source: this.activeCountryPresentation().find(s => s.target === fallback)?.source ?? 0, until: at + 650 });
+-      this.countryBurst.split(at, this.scale, f, fallback);
++      if (!this.sim.cfg.arcadePieceEventsV1) this.countryBurst.split(at, this.scale, f, fallback);
+     }
+     const impactDelays = pairedSinkDelays(list);
+     for (const [index, fx] of list.entries()) {
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -233,6 +233,7 @@
+       case "nuke": {
+         const x = sim.map.x(f.tile) + 0.5;
+         const y = sim.map.y(f.tile) + 0.5;
++        if(f.arcadePiece)this.rememberCountryCrater(x,y,f.owner??0);
+         const slot = f.nk === R.N_ATOM ? "atom" : f.nk === R.N_HYDROGEN ? "hydrogen" : f.nk === R.N_WARHEAD ? "mirv" : undefined;
+         const finish = !slot || f.owner === undefined ? undefined : finishFor(slot, sim.owners[f.owner].loadout?.[slot]);
+         if (finish) {
+@@ -243,7 +244,7 @@
+         this.bursts.push({ kind: "nuke", x, y, r: f.r, t0: now, dur: big ? 2600 : 1100 });
+         this.bursts.push({ kind: "shock", x, y, r: f.r * (big ? 1.7 : 1.3), t0: now, dur: big ? 1300 : 700 });
+         if (big) {
+-          this.flash = Math.min(1, this.flash + (f.r >= 80 ? 0.9 : 0.6));
++          if(!f.arcadePiece)this.flash = Math.min(1, this.flash + (f.r >= 80 ? 0.9 : 0.6));
+           if (f.nk !== R.N_ATOM && f.nk !== R.N_HYDROGEN) this.shake = Math.min(1, this.shake + (f.r >= 80 ? 1 : 0.7));
+         }
+         const n = big ? 70 : 10;
+@@ -1549,6 +1550,21 @@
+     ctx.globalAlpha = 0.7;
+     ctx.drawImage(FX.fire(), sx - Math.cos(ang) * L * 0.6 - L * 0.6, sy - Math.sin(ang) * L * 0.6 - L * 0.6, L * 1.2, L * 1.2);
+     ctx.restore();
++    if (u.arcadePiece) {
++      const ink=ownerInk(color);
++      if(!this.reduceMotion && lo>0) {
++        const points:[number,number][] = [];
++        for(let i=Math.max(0,lo-15);i<=lo;i++)points.push(v.toScreen(u.ax[i],u.ay[i]));
++        points.push([sx,sy]);
++        mirvTrail(ctx,(p)=>{
++          const z=Math.max(0,Math.min(1,p))*(points.length-1);
++          const i=Math.min(points.length-2,Math.floor(z)), f=z-i, a=points[i], b=points[i+1];
++          return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
++        },1,false,ink);
++      }
++      leadingSprite(ctx,sx,sy,ang,ink);
++      return;
++    }
+     if (u.nk === R.N_MIRV) {
+       const ink = ownerInk(color);
+       this.mirvInk = ink;
+@@ -1660,6 +1676,12 @@
+     const player = source > 0 ? this.sim.owners[source] : undefined;
+     const ink = player ? ownerInk(player.color) : this.mirvInk;
+     this.bursts.push({ kind: "country-burst", x, y, r: 10, t0: now, dur: 1560, ink });
++    this.rememberCountryCrater(x,y,source);
++  }
++
++  private rememberCountryCrater(x:number,y:number,source:number):void {
++    const player=source>0?this.sim.owners[source]:undefined;
++    const ink=player?ownerInk(player.color):this.mirvInk;
+     if (this.countryCraterMarks.length === 104) this.countryCraterMarks.shift();
+     this.countryCraterMarks.push({x,y,ink,variant:(Math.floor(x)*13+Math.floor(y)*17)%11});
+   }
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -357,7 +357,7 @@
+       this.r.frame(true, false, this.s.paused);
+       if (this.r.takeCountryImpact() && !document.hidden) sfx("mirv-drum", this.mirvImpactBeats++ === 0 ? .92 : .77);
+     }
+-    if(this.ownMirvTail&&!this.r.countryPresentationPending())this.ownMirvTail=false;
++    if(this.ownMirvTail&&!this.r.countryPresentationPending()&&!sim.hasArcadePieces(this.s.me))this.ownMirvTail=false;
+     syncMirvFlight(!this.s.paused&&sim.phase==="playing"&&(ownCarrier||this.ownMirvTail),
+       sim.phase==="playing"&&this.s.paused&&(ownCarrier||this.ownMirvTail));
+     if (prevPhase === "spawn" && sim.phase === "playing") {
+--- a/src/client/sound-studio-scene.ts
++++ b/src/client/sound-studio-scene.ts
+@@ -2,7 +2,7 @@
+ import type { LabScene } from "./audio-lab-fixture";
+ 
+ type Scene = LabScene | "country-strike";
+-type Track = { id: string; scene?: Scene; src?: string; cueKind?: string; cueDelayMs?: number; gain?: number; fullMix?: boolean; surface?: "water"; variant?: "hydrogen" };
++type Track = { id: string; scene?: Scene; src?: string; cueKind?: string; cueDelayMs?: number; gain?: number; fullMix?: boolean; arcadePieces?: boolean; surface?: "water"; variant?: "hydrogen" };
+ type State = "ready" | "playing" | "paused" | "stopped" | "ended" | "error";
+ const durations: Record<Scene, number> = {
+   capture: 8, country: 5.9, shot: 5.9, launch: 5.9, boat: 5.9,
+@@ -42,7 +42,7 @@
+   const playStem = (id: string, loop=false) => {
+     if(!stems.has(id)){const node=sourceFor(catalog.find(item=>item.id===id));if(node)stems.set(id,node);}
+     const node=stems.get(id);if(!node)return;
+-    if(id==="mirv-drum"&&!node.paused&&!node.ended){
++    if((id==="mirv-drum"||id==="ordinary-impact-b01")&&!node.paused&&!node.ended){
+       if(tails.size>=4)return;
+       const tail=node.cloneNode() as HTMLAudioElement;
+       tail.volume=node.volume*.84;
+@@ -106,11 +106,11 @@
+     isReady=false;started=false;state=initial;wall=0;clock=2000;lastReport=-1000;duration=durations[scene];
+     launchCue=-1;restartAudioAt=-1;pending=[];stopAudio();stems.clear();tails.clear();
+     audio=sourceFor(track);
+-    if(track?.fullMix)for(const id of scene==="country-strike"?["mirv-air","mirv-split","mirv-drum"]:["hatch","launch","ordinary-impact-b01"]){
++    if(track?.fullMix)for(const id of scene==="country-strike"?["mirv-air","mirv-split",track.arcadePieces?"ordinary-impact-b01":"mirv-drum"]:["hatch","launch","ordinary-impact-b01"]){
+       const node=sourceFor(catalog.find(item=>item.id===id));if(node)stems.set(id,node);
+     }
+     const runtime: LabRuntime = {
+-      signal:sceneSignal.signal, surface:track?.surface, variant:track?.variant, now:()=>clock, requestFrame: fn=>{ if (ownEpoch===epoch) pending.push(fn); },
++      signal:sceneSignal.signal, arcadePieces:track?.arcadePieces, surface:track?.surface, variant:track?.variant, now:()=>clock, requestFrame: fn=>{ if (ownEpoch===epoch) pending.push(fn); },
+       event:(kind,extra)=>{
+         if (ownEpoch!==epoch) return;
+         if (kind==="audio-lab-ready") { isReady=true;report();if(playWhenReady)action("play"); }
+@@ -128,7 +128,7 @@
+           if(scene==="country-strike"){
+             if(kind==="audio-lab-country-launch")playStem("mirv-air",true);
+             if(kind==="audio-lab-split")playStem("mirv-split");
+-            if(kind==="audio-lab-country-beat")playStem("mirv-drum");
++            if(kind==="audio-lab-country-beat")playStem(track.arcadePieces?"ordinary-impact-b01":"mirv-drum");
+             if(kind==="audio-lab-country-flight-ended")stems.get("mirv-air")?.pause();
+           }else if(scene==="impact"){
+             if(kind==="audio-lab-hatch"){
+--- a/src/client/main.ts
++++ b/src/client/main.ts
+@@ -335,7 +335,7 @@
+       toast(t("party_mode_starting"));
+       return;
+     }
+-    void launch(cfg, (map) => new LocalSession(map, cfg, true), () => app.startSolo({ ...cfg, seed: (Math.random() * 2 ** 31) | 0 }));
++    void launch(cfg, (map) => new LocalSession(map, { ...cfg, arcadePieceEventsV1:true }, true), () => app.startSolo({ ...cfg, seed: (Math.random() * 2 ** 31) | 0 }));
+   },
+   campaign: openCampaign,
+   inviteBase: () => inviteBase,
+--- /dev/null
++++ b/tools/tow-arcade-pieces-qa.ts
+@@ -0,0 +1,39 @@
++import {gunzipSync} from "fflate";
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++import { GameMap } from "../src/core/map";
++import { stockScene, stockTerrain } from "../src/client/arsenal-stock-scenarios";
++import * as R from "../src/core/rules";
++import { F_FALLOUT } from "../src/core/sim";
++const descriptor = JSON.parse(readFileSync("public/maps/world.json","utf8"));
++const bytes = gunzipSync(readFileSync("public/maps/world.map"));
++const map = stockTerrain(new GameMap({...descriptor,id:"world",name:"World"},bytes));
++const replay = stockScene(map,"n"+R.N_MIRV,["Player","Rival"],undefined,undefined,true);
++const sim=replay.sim, cost=sim.nukeCostOf(R.N_MIRV);
++const old=sim.owner.slice(), before=sim.owners[1].gold;
++assert(replay.arm()&&replay.confirm(replay.tile));
++assert.equal(Math.round(before-sim.owners[1].gold),cost);
++let split=-1, flightFrames=0, first=-1, resolved=0, altered=0;
++const ordered:number[]=[];
++const opened = new Set<number>();
++for(let i=0;i<145;i++){
++  const prev = sim.owner.slice();
++  const values = replay.advance();
++  if(values.some(f=>f.k==="split"))split=i;
++  if(sim.units.some(u=>!u.dead&&u.arcadePiece))flightFrames++;
++  const impacts=values.flatMap(f=>f.k==="nuke"&&f.arcadePiece&&f.nk===R.N_ATOM?[f]:[]);
++  if(impacts.length&&!resolved)first=i;
++  if(impacts.length)ordered.push(i);
++  resolved+=impacts.length;
++  for(let t=0;t<map.N;t++)if(prev[t]!==sim.owner[t]){
++    altered++;
++    assert(impacts.some(f=>map.dist2(t,f.tile)<=f.r*f.r),"Only a normal game event may change its own tiles");
++    assert(sim.flags[t]&F_FALLOUT);
++    opened.add(t);
++  }
++  if(first<0)assert.deepEqual(sim.owner,old,"No terrain change before the first normal event");
++}
++assert(split>=0&&first>split&&flightFrames>=4&&resolved>12&&ordered.length>=5);
++assert(altered>1000&&sim.owners[2].tiles>0);
++for(let t=0;t<map.N;t++)if(!opened.has(t))assert.equal(sim.owner[t],old[t]);
++console.log({cost,split,first,flightFrames,resolved,eventTicks:ordered.length,altered,left:sim.owners[2].tiles});
