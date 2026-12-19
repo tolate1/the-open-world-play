@@ -1177,7 +1177,7 @@ index a80efc7..d020dcd 100644
    :root .game .dock .deck-frame > .quick-dock-slots { padding-block-start: 7px; }
  }
 +
-+/* On desktop both start cards share the same dimensions and type scale. */
++/* Desktop start prompt and terrain report share dimensions and type scale. */
 +@media (hover: hover) and (pointer: fine) and (min-width: 800px) and (min-height: 480px) {
 +  :root .game {
 +    --spawn-card-width: clamp(440px, 34vw, 640px);
