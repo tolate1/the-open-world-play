@@ -6332,7 +6332,7 @@ index a80efc7..d020dcd 100644
 +console.log({cost,split,first,flightFrames,resolved,eventTicks:ordered.length,altered,left:sim.owners[2].tiles});
 --- /dev/null
 +++ b/src/client/americas-audio.ts
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,132 @@
 +// The owner's «Союз Америк» v25 audio edit, driven by game presentation events.
 +// Does not own match state, animation, scheduling of impacts, or gameplay geometry.
 +const CUES={hatch:"americas-hatch.mp3",flight:"americas-flight.mp3",split:"americas-split.m4a",impact:"americas-impact.ogg"} as const;
@@ -6355,6 +6355,7 @@ index a80efc7..d020dcd 100644
 + private loading?:Promise<unknown>;
 + private flight?:{node:AudioBufferSourceNode;level:GainNode;started:number;length:number};
 + private offset=0;
++ private playedFlight=false;
 + constructor(private readonly ac:AudioContext,output:AudioNode){
 +  this.gain=ac.createGain();
 +  this.comp=ac.createDynamicsCompressor();this.comp.threshold.value=-16;this.comp.ratio.value=8;
@@ -6370,6 +6371,7 @@ index a80efc7..d020dcd 100644
 + }
 + volume(value:number){this.gain.gain.setTargetAtTime(value,this.ac.currentTime,.025);}
 + cue(kind:"hatch"|"split"|"impact",near=1,first=false){
++  if(kind==="hatch"){this.flying(false);this.playedFlight=false;}
 +  const buf=this.buffers.get(kind);
 +  if(!buf||this.ac.state!=="running"||near<=.01)return;
 +  const now=this.ac.currentTime,node=this.ac.createBufferSource(),level=this.ac.createGain();
@@ -6389,7 +6391,7 @@ index a80efc7..d020dcd 100644
 +   if(!preserve)this.offset=0;
 +   return;
 +  }
-+  if(old||ac.state!=="running"||seconds<=this.offset+.035)return;
++  if(old||(this.playedFlight&&!this.offset)||ac.state!=="running"||seconds<=this.offset+.035)return;
 +  const recording=this.buffers.get("flight");if(!recording)return;
 +  const node=ac.createBufferSource(),level=ac.createGain();
 +  const remaining=seconds-this.offset;
@@ -6400,11 +6402,11 @@ index a80efc7..d020dcd 100644
 +  level.gain.setValueAtTime(0,now);level.gain.linearRampToValueAtTime(amp,now+fadeIn);
 +  level.gain.setValueAtTime(amp,now+remaining-fadeOut);level.gain.linearRampToValueAtTime(0,now+remaining);
 +  node.connect(level).connect(tone).connect(this.gain);
-+  this.flight={node,level,started:now,length:seconds};
++  this.playedFlight=true;this.flight={node,level,started:now,length:seconds};
 +  node.start(now,this.offset);
 +  node.stop(now+remaining);
 +  node.onended=()=>{
-+    if(this.flight?.node===node){this.flight=undefined;this.offset=seconds;}
++    if(this.flight?.node===node){this.flight=undefined;this.offset=0;}
 +    node.disconnect();level.disconnect();tone.disconnect();
 +  };
 + }
