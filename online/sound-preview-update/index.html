@@ -20,7 +20,7 @@ const make=(name,text)=>{const el=document.createElement(name);if(text)el.textCo
 const key='tow.sound-preview.pixabay.v1';
 let choices={capture:'C',impact:'В01'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
 choices.capture='C';
-let catalog=[], current, mode, serial=0, ctx, bus, clip, softHit, opening, flight, flightTimer, bedNode, bedGain, voices = new Set(), cache=new Map(), activeListen, activeStatus;
+let catalog=[], current, mode, serial=0, ctx, bus, clip, frontPop, softHit, opening, flight, flightTimer, bedNode, bedGain, voices = new Set(), cache=new Map(), activeListen, activeStatus;
 const cueTitle=item=>item.num+' · '+item.name;
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let cameraGain=1;
@@ -90,8 +90,8 @@ function previewB01(bed,hit){
  }
  return combinedB01;
 }
-function speak(buffer,offset=0,duration,gain=1,when=0,shake=false){
- const n=ctx.createBufferSource();n.buffer=buffer;voices.add(n);
+function speak(buffer,offset=0,duration,gain=1,when=0,shake=false,rate=1){
+ const n=ctx.createBufferSource();n.buffer=buffer;n.playbackRate.value=rate;voices.add(n);
  const gate=ctx.createGain();gate.gain.value=gain;n.connect(gate).connect(bus);
  if(shake)watchShake(gate);
  if(duration!==undefined){
@@ -184,23 +184,27 @@ function silence(){
   const next=match.cloneNode(false);next.removeAttribute('src');next.hidden=true;
   match.replaceWith(next);match=next;
  }
- clip=undefined;clearCard();
+ clip=frontPop=undefined;clearCard();
 }
 function stop(){serial++;silence();mode=current=undefined;playing.textContent='Остановлено.'}
 async function play(item,reveal=false){
- const request=++serial;silence();current=item;mode='scene';playing.dataset.cues='0';
+ const request=++serial;silence();current=item;mode='scene';playing.dataset.cues='0';playing.dataset.frontPops='0';
  if(reveal&&matchMedia('(max-width:700px)').matches)$('.screen').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
  playing.textContent=item.num+' · '+item.name+' · загрузка сцены…';
  try{
   await audio();
-  const [buffer,hatchSfx,flightSfx,hitSfx]=await Promise.all([loadCue(item),...(item.group==='impact'?[stockCue('hatch'),stockCue('launch'),isSynced(item)?loadSoftHit():undefined]:[])]);
+  const [buffer,hatchSfx,flightSfx,hitSfx,defaultPop]=await Promise.all([
+   loadCue(item),item.group==='impact'?stockCue('hatch'):undefined,
+   item.group==='impact'?stockCue('launch'):undefined,isSynced(item)?loadSoftHit():undefined,
+   item.group==='country'?loadCue({num:'stock-front-04b',cue:'../sfx/capture-04b.wav'}):undefined
+  ]);
   if(request!==serial)return;
-  clip=buffer;opening=hatchSfx;flight=flightSfx;softHit=hitSfx;
+  clip=buffer;opening=hatchSfx;flight=flightSfx;softHit=hitSfx;frontPop=defaultPop;
   const target=new URL('match.html',location.href);
   target.searchParams.set('audio-lab',item.group);
   target.searchParams.set('tempo',$('input[name=tempo]:checked').value);
   target.searchParams.set('run',String(request));
-  target.searchParams.set('lab-v','9');
+  target.searchParams.set('lab-v','10');
   if(item.group==='impact'){
    target.searchParams.set('distance',selectedDistance());
    target.searchParams.set('impact-view',$('input[name=impact-view]:checked')?.value||'scene');
@@ -233,10 +237,18 @@ addEventListener('message',e=>{
   playing.dataset.cues=String(e.data.beats);
   playing.textContent='40M · отдельные вспышки: '+e.data.beats;
  }
+ if(current.group==='country'&&e.data.kind==='audio-lab-front-pop'&&frontPop&&ctx&&bus&&!Number(playing.dataset.cues)){
+  const rate=Number(e.data.rate);
+  if(Number.isFinite(rate)&&rate>=1&&rate<=1.55){
+   speak(frontPop,0,undefined,.30,0,false,rate);
+   playing.dataset.frontPops=String(Number(playing.dataset.frontPops||0)+1);
+   playing.textContent=label+' · обычные попы продвижения';
+  }
+ }
  if(e.data.kind==='audio-lab-cue'&&clip&&ctx&&bus){
   playing.dataset.cues=String(Number(playing.dataset.cues||0)+1);
   if(isSynced(current)){finishSyncedImpact();playing.textContent=label+' · удар по вспышке';}
-  else playCue(current,clip);
+  else {playCue(current,clip);if(current.group==='country')playing.textContent=label+' · финальный звук';}
  }
 });
 async function playCountryStrike(){
@@ -264,7 +276,7 @@ function paint(){
 function render(){
  for(const [g,title] of Object.entries(sections)){
   const section=make('section');section.id=g;section.append(make('h2',title));
-  if(g==='country')section.append(make('p','F01–F20. Это звук за последний захват страны и появление флага с наградой. Обычный звук захвата земли не меняется.'));
+  if(g==='country')section.append(make('p','F01–F20. «Слушать» играет только финальный звук. «Сцена» играет обычные попы продвижения, а затем выбранный финальный звук вместе с флагом и наградой.'));
   if(g==='impact'){
    section.append(make('p','Выбери дистанцию, затем нажми «Сцена». У В01 гул начинается во время полёта: чем ближе, тем короче подводка. Камера реагирует на бас; мягкий удар совпадает со вспышкой. Без MIRV.'));
    const field=make('fieldset');field.className='distance';

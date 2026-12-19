@@ -1979,3 +1979,70 @@ index a80efc7..d020dcd 100644
          bd = d;
          best = u;
        }
+--- a/src/client/audio-lab-fixture.ts
++++ b/src/client/audio-lab-fixture.ts
+@@ -49,11 +49,11 @@
+     if(front<0)throw new Error("Unusable impact view");
+   }else if(scene==="country"){
+     if(front<0)throw new Error("Unusable front");
+-    // Make a small defender on the front so the ordinary conquest event is
+-    // quick to trigger, without changing simulation or event handling.
+-    for(const tile of sim.landTiles) if(sim.owner[tile]===2&&map.dist2(tile,front)>4**2) sim.setOwner(tile,1);
++    // Give the defender enough land and troops for several ordinary capture
++    // ticks before the real country-conquest event.
++    for(const tile of sim.landTiles) if(sim.owner[tile]===2&&map.dist2(tile,front)>20**2) sim.setOwner(tile,1);
+     sim.owners[2].spawnTile=front;
+-    sim.owners[2].troops=20;
++    sim.owners[2].troops=28000;
+     sim.owners[2].gold=500000;
+   }else if(scene==="capture"){
+     if(front<0)throw new Error("Unusable front");
+--- a/src/client/audio-lab-match.ts
++++ b/src/client/audio-lab-match.ts
+@@ -1,3 +1,4 @@
++import { CaptureCadence } from "./capture-cadence";
+ // Live mini-match for auditioning sounds, using the same Renderer as normal play.
+ import { loadMap } from "./maps";
+ import { Renderer } from "./render";
+@@ -142,13 +143,15 @@
+     const setCamera=()=>{r.resize();r.centerOn(focus, Math.max(2.15,Math.min(4.6,r.vw/(scene==="country"?52:scene==="capture"?92:112))));};
+     setCamera();window.addEventListener("resize",setCamera);
+     const start=performance.now(), max=scene==="capture"?8000:5900;
++    const countryCadence=scene==="country"?new CaptureCadence():undefined;
+     let lastStep=0, lastSound=-1000, captureSeen=sim.battleCaptureTiles[1]??0, sent=false, shot=false, deployed=false;
+     const details=scene==="country"?"Последняя территория соперника":scene==="capture"?"Граница · настоящая смена владельца":scene==="shot"?"Фрегат · штатный выстрел":scene==="boat"?"Берег · отправка десантной лодки":"Порт · спуск военного корабля";
+     status.textContent=details;
+     function draw(now:number){
+       const time=now-start, tick=slow&&scene==="capture"?160:100;
++      let finalCue=false, frontRate=0;
+       if(time>=650 && !sent){
+-        if(scene==="country") sim.startAttack(1,2,Math.floor(sim.owners[1].troops*.7),-1);
++        if(scene==="country") sim.startAttack(1,2,Math.floor(sim.owners[1].troops*.055),-1);
+         sim.step(first);sent=true;lastStep=time;
+       }
+       if(sent&&time-lastStep>=tick){sim.step([]);lastStep=time;}
+@@ -163,14 +166,23 @@
+         if(result){
+           deployed=true;status.textContent="Страна захвачена";
+           r.showCaptureReward(Number(result.args.tile),Number(result.args.reward));
+-          message("audio-lab-cue");
++          finalCue=true;
+         }
+       }
+       if(scene==="country")sim.msgs.length=0;
+       const count=sim.battleCaptureTiles[1]??0;
++      if(countryCadence){
++        const running=!deployed&&!document.hidden;
++        if(countryCadence.update(now,sim.tick,count,running)||(running&&countryCadence.poll(now))){
++          frontRate=countryCadence.playbackRate;
++          status.textContent="Продвижение · обычные попы";
++        }
++      }
+       if(scene==="capture"&&count>captureSeen&&time-lastSound>=(slow?590:145)){captureSeen=count;lastSound=time;message("audio-lab-cue");}
+       r.world.tickMs=tick;
+       r.frame(true,false,false);
++      if(frontRate)message("audio-lab-front-pop",{rate:frontRate});
++      if(finalCue)message("audio-lab-cue");
+       if(time<max) requestAnimationFrame(draw);
+       else {message("audio-lab-ended");status.textContent=details+" · завершено";}
+     }
