@@ -4923,3 +4923,87 @@ index a80efc7..d020dcd 100644
    }
  
    drawBursts(ctx: CanvasRenderingContext2D, v: View, now: number): void {
+--- a/src/client/gfx/factory-roads.ts
++++ b/src/client/gfx/factory-roads.ts
+@@ -148,45 +148,62 @@
+     ctx.save();
+     ctx.lineCap = "butt";
+     ctx.lineJoin = "miter";
+-    const width = Math.max(1.25,Math.min(2.65,.88+v.scale*.45));
+-    const tint = (channel:number) => Math.round(channel*.61+13);
++    // Continuous right-angle carriageways from the reference, with a broader
++    // material cross-section in our map palette. Width grows with the terrain.
++    const width = Math.min(7.5,1.3+v.scale*.44);
+     const pointsFor = (road:Road): readonly Point[] => {
+       const xy = (s: Structure): Point => [sim.map.x(s.tile)+.5,sim.map.y(s.tile)+.5];
+       return road.route?.points ?? [xy(road.a),xy(road.b)];
+     };
+-    const trace = (points:readonly Point[]) => {
++    const trace = (path: Path2D, points:readonly Point[]) => {
+       for (let i=0;i<points.length;i++) {
+         const [sx,sy]=v.toScreen(...points[i]);
+-        if (i===0) ctx.moveTo(sx,sy); else ctx.lineTo(sx,sy);
++        if (i===0) path.moveTo(sx,sy); else path.lineTo(sx,sy);
+       }
+     };
++    const surfaces = new Map<number,Path2D>();
++    const bed = new Path2D();
+     for (const road of this.roads) {
+       const points = pointsFor(road);
+       const factory = road.a.kind === S_FACTORY ? road.a : road.b;
+-      const mine = factory.owner === me;
+-      const [r,g,b] = sim.owners[factory.owner].color;
+-      ctx.beginPath();
+-      trace(points);
+-      if (mine) {
+-        ctx.strokeStyle = "rgba(28,32,38,.32)";
+-        ctx.lineWidth = width+.8;
+-        ctx.stroke();
+-      }
+-      ctx.strokeStyle = mine ? "rgba(246,248,245,.92)" : `rgba(${tint(r)},${tint(g)},${tint(b)},.90)`;
+-      ctx.lineWidth = width;
+-      ctx.stroke();
++      let surface = surfaces.get(factory.owner);
++      if (!surface) surfaces.set(factory.owner,surface=new Path2D());
++      trace(bed,points);
++      trace(surface,points);
++    }
++    // Paint the whole bed before the surface so side roads join without seams.
++    ctx.strokeStyle = "#374345";
++    ctx.lineWidth = width;
++    ctx.stroke(bed);
++    ctx.strokeStyle = "#77796e";
++    ctx.lineWidth = width*.79;
++    ctx.stroke(bed);
++    ctx.lineWidth = width*.57;
++    const mixed = (v:number,base:number) => Math.round(base*.58+v*.42);
++    const paint = (owner:number,path:Path2D) => {
++      const [r,g,b] = sim.owners[owner].color;
++      ctx.strokeStyle = owner === me ? "#cbc6ae" : `rgb(${mixed(r,122)},${mixed(g,118)},${mixed(b,106)})`;
++      ctx.stroke(path);
++    };
++    for (const [owner,path] of surfaces) if (owner !== me) paint(owner,path);
++    const ownSurface = surfaces.get(me);
++    if (ownSurface) paint(me,ownSurface);
++    for (const road of this.roads) {
+       if (!road.trade) continue;
+       const finish = finishFor("rail",sim.owners[road.a.owner]?.loadout?.rail);
+       if (!finish) continue;
++      const points = pointsFor(road);
+       if (finish.rgb) {
+         const gradient = ctx.createLinearGradient(...v.toScreen(...points[0]),...v.toScreen(...points[points.length-1]));
+         for (const stop of [0,.33,.66,1]) gradient.addColorStop(stop,finishColor(finish,time,stop,.85));
+         ctx.strokeStyle = gradient;
+       } else ctx.strokeStyle = finishColor(finish,time,0,.8);
+-      ctx.lineWidth = width*.68;
+-      ctx.setLineDash([width*1.4,width*2.1]);
++      ctx.lineWidth = width*.4;
++      ctx.setLineDash([width,width*1.5]);
+       ctx.lineDashOffset = -time*12;
+-      ctx.stroke();
++      const finishPath = new Path2D();
++      trace(finishPath,points);
++      ctx.stroke(finishPath);
+       ctx.setLineDash([]);
+       ctx.lineDashOffset = 0;
+     }
