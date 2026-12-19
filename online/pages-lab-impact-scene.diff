@@ -1527,3 +1527,141 @@ index a80efc7..d020dcd 100644
      for (const u of sim.units) {
        if (u.dead) continue;
        if (u.kind === R.U_NUKE) {
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -2,6 +2,7 @@
+ import { uiCanvasFont } from "./typography";
+ import { CountryBurstPresentation, type CountryTrail } from "./country-burst-presentation";
+ import { paintWorldTerrain } from "./world-terrain-paint";
++import { paintWorldRelief, worldReliefOverview } from "./world-relief-atlas";
+ import { drawCampaignRivers, type CampaignVictoryMap } from "./campaign-victory-map";
+ import { localTerritoryInk, localTerritoryPixel, territoryPixel } from "./standard-territory-ink";
+ import { paintEloBadge } from "./elo-badge";
+@@ -134,6 +135,8 @@
+   private islandRise = new IslandRise();
+   private floodOverlay?: { plan: NonNullable<Sim["chaosWarningFlood"]>; canvas: HTMLCanvasElement; frame: number };
+   private flagImgs = new Map<string, HTMLImageElement>();
++  private readonly reliefSource?: Uint8Array;
++  private reliefOverview?: HTMLImageElement;
+   private captureRewards: { tile: number; amount: string; at: number }[] = [];
+ 
+   constructor(canvas: HTMLCanvasElement, sim: Sim, themeId: string, me: number, private readonly maxDpr = 2,
+@@ -168,6 +171,10 @@
+     const ti = new ImageData(W, H);
+     const tp = this.paintedRelief = new Uint32Array(ti.data.buffer);
+     const bytes = this.terrainBytes = sim.map.bytes;
++    if (sim.map.id === "world" && !geography && W === 2000 && H === 1000 && themeId === "earth") {
++      this.reliefSource = bytes;
++      worldReliefOverview();
++    }
+     this.paintTerrain(tp, bytes, lut);
+     this.terrain.getContext("2d")!.putImageData(ti, 0, 0);
+     this.updateDistrictTerrain(tp);
+@@ -275,6 +282,7 @@
+       const tribe = o.kind === R.KIND_TRIBE;
+       const mine = o.id === this.me;
+       const fillA = this.sim.map.geography ? (tribe ? 144 : mine ? 142 : 148) :
++        this.reliefOverview && !this.skinOf[o.id] ? (tribe ? 154 : mine ? 121 : 130) :
+         tribe ? 205 : this.worldStyle ? 103 : o.id === this.sim.machineOwner ? 113 : mine ? 150 : this.worldReliefPalette ? 136 : 180;
+       const standard = localTerritoryInk([r,g,b],fillA);
+       this.colors[o.id] = standard.fill;
+@@ -321,7 +329,9 @@
+     }
+     const sk = this.skinOf[o];
+     if (!sk) {
+-      if (o === this.me && !sim.map.geography) {
++      // The large, tile-based checker hid the terrain under a solid pattern at close zoom.
++      // Keep the ownership hue and outline, but reveal the new artwork underneath.
++      if (o === this.me && !sim.map.geography && !this.reliefOverview) {
+         // my land: a fine checker so it reads at a glance (as in the original)
+         const W = sim.W;
+         const x = t % W;
+@@ -386,6 +396,11 @@
+     if (sim.map.geography && d.length) this.campaignFrontiersDirty = true;
+     if (this.colors.length !== sim.owners.length) this.refreshColors();
+     const style = this.backdropStyle ?? this.testWorldStyle ?? sim.chaosWorldStyle;
++    const relief = !style && this.reliefSource === sim.map.bytes ? worldReliefOverview() : undefined;
++    if (relief !== this.reliefOverview) {
++      this.reliefOverview = relief;
++      this.repaintColors = true;
++    }
+     const restyle = style !== this.worldStyle;
+     const displacement = this.terrainBytes !== sim.map.bytes && (!!sim.activeChaos?.drift || !!sim.chaosEffect("pangaea"));
+     if ((restyle || (displacement && !sim.chaosEffect("pangaea"))) && !this.world.reduceMotion && !this.backdropStyle) {
+@@ -906,7 +921,9 @@
+       ctx.fillRect(-left / s, -top / s, vw / s, vh / s);
+     }
+     if (!this.pangaea?.draw(ctx)) {
+-      ctx.drawImage(terrain, -padX, -padY, terrainWidth, terrainHeight);
++      if (this.reliefOverview) {
++        paintWorldRelief(ctx, this.reliefOverview, -left/s, -top/s, vw/s, vh/s, s >= 2.35 && this.maxDpr >= 2, now);
++      } else ctx.drawImage(terrain, -padX, -padY, terrainWidth, terrainHeight);
+       const shore = this.shoreFade;
+       if (shore && !this.world.reduceMotion) {
+         const progress = Math.max(0, (this.sim.tick + alpha - shore.tick) / (2.85 * R.TICK_RATE));
+@@ -945,7 +962,9 @@
+       if (this.hasSurface) (this.surfaces ??= new SurfaceSkinRenderer()).draw(ctx, this.sim, this.surfaceOf, view, now, reduced, material);
+       if (this.opticOf.some(Boolean)) (this.optics ??= new LandOpticsRenderer()).draw(ctx, this.sim, this.opticOf, view, now, reduced, sample => {
+         sample.imageSmoothingEnabled = true;
+-        sample.drawImage(terrain, -padX, -padY, terrainWidth, terrainHeight);
++        if (this.reliefOverview) {
++          paintWorldRelief(sample, this.reliefOverview, -left/s, -top/s, vw/s, vh/s, s >= 2.35 && this.maxDpr >= 2, now);
++        } else sample.drawImage(terrain, -padX, -padY, terrainWidth, terrainHeight);
+         sample.imageSmoothingEnabled = campaign;
+         sample.drawImage(this.terr, 0, 0);
+         this.drawLandEffects(sample, now, view);
+--- /dev/null
++++ b/src/client/world-relief-atlas.ts
+@@ -0,0 +1,52 @@
++/** Visual-only atlas. Map ownership, hit tests and terrain cells never use these pixels. */
++const root = import.meta.env.BASE_URL + "sound-preview/terrain/";
++const files = new Map<string, { image: HTMLImageElement; ready: boolean; loadedAt: number }>();
++
++function texture(name: string) {
++  let slot = files.get(name);
++  if (!slot) {
++    const image = new Image();
++    const entry = { image, ready: false, loadedAt: 0 };
++    image.onload = () => {
++      entry.ready = image.naturalWidth > 0;
++      entry.loadedAt = performance.now();
++    };
++    image.decoding = "async";
++    image.src = root + name;
++    files.set(name, entry);
++    slot = entry;
++  }
++  return slot;
++}
++
++/** Start the small full-world map without blocking boot; an error keeps the original canvas. */
++export function worldReliefOverview(): HTMLImageElement | undefined {
++  const overview = texture("world-overview.webp");
++  return overview.ready ? overview.image : undefined;
++}
++
++export function paintWorldRelief(
++  ctx: CanvasRenderingContext2D,
++  overview: HTMLImageElement,
++  x: number,
++  y: number,
++  width: number,
++  height: number,
++  detail: boolean,
++  now: number,
++): void {
++  ctx.drawImage(overview, 0, 0, 2000, 1000);
++  if (!detail) return;
++  const opacity = ctx.globalAlpha;
++  for (let i = 0; i < 4; i++) {
++    // At close zoom only request the visible quadrants. Each has a 2-cell bleed.
++    const left = Math.max(0, i % 2 * 1000 - 2), right = Math.min(2000, (i % 2 + 1) * 1000 + 2);
++    const top = Math.max(0, (i >> 1) * 500 - 2), bottom = Math.min(1000, ((i >> 1) + 1) * 500 + 2);
++    if (left > x + width || top > y + height || right < x || bottom < y) continue;
++    const slot = texture(`world-detail-${i}.webp`);
++    if (!slot.ready) continue;
++    ctx.globalAlpha = opacity * Math.max(0, Math.min(1, (now - slot.loadedAt) / 160));
++    ctx.drawImage(slot.image, left, top, right - left, bottom - top);
++  }
++  ctx.globalAlpha = opacity;
++}
