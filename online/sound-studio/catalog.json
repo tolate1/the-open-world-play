@@ -46,14 +46,12 @@
     {
       "id": "scene-piece-validation",
       "title": "Союз Америк",
-      "archiveClip": true,
-      "sceneHint": "Оригинальный тест · запись со звуком",
       "category": "Сцены целиком",
       "scene": "country-strike",
       "sceneTitle": "Союз Америк",
       "fullMix": true,
       "arcadePieces": true,
-      "description": "Оригинальная запись с тестового сайта, без пересборки в движке игры."
+      "description": "Живой игровой повтор: тот же движок, эффекты и звуки, что в одиночном матче."
     },
     {
       "id": "tap",

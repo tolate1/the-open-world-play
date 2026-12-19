@@ -67,7 +67,7 @@ header{background:var(--base);border-color:#ffffff12}.top{min-height:58px}.brand
 const $=id=>document.getElementById(id);
 const audio=new Audio(); audio.preload="metadata";
 let items=[],category="",scope="",current,mode="audio",frame,frameReady=false,pending,sceneState="stopped",sceneTime=0,sceneDuration=NaN,loadTimer,frameError=false,attempt=0,distance="near";
-const studioBuild="americas-original-25";
+const studioBuild="live-match-4";
 let sceneLoop=false;
 function sceneNotice(message="",canRetry=false){
  $("scene-status-text").textContent=message;
@@ -102,7 +102,7 @@ function update(){
  $("timeline").hidden=sound?!(Number.isFinite(d)&&d>=1.5):!current?.scene;
  const format=sound?fmt:Number.isFinite(d)&&d<1?(value=>Math.round(value*1000)+" мс"):fmtScene;
  $("elapsed").textContent=format(t);$("total").textContent=format(d);
- const seek=$("seek");seek.disabled=!(sound||current?.archiveClip)||!(d>0);seek.max=d>0?d:1;if(document.activeElement!==seek||!seek.matches(":active"))seek.value=t||0;seek.style.setProperty("--progress",((Number.isFinite(t)&&d>0?Math.max(0,Math.min(1,t/d)):0)*100)+"%");
+ const seek=$("seek");seek.disabled=!sound||!(d>0);seek.max=d>0?d:1;if(document.activeElement!==seek||!seek.matches(":active"))seek.value=t||0;seek.style.setProperty("--progress",((Number.isFinite(t)&&d>0?Math.max(0,Math.min(1,t/d)):0)*100)+"%");
  showDock();
  $("scene-loop").disabled=!current?.scene;
  $("scene-loop").setAttribute("aria-pressed",String(sceneLoop));
@@ -144,22 +144,22 @@ function setMode(next,show){
  }
  update();
 }
-function sendScene(action,time){
+function sendScene(action){
  if(!frame?.contentWindow||!current?.scene)return;
- frame.contentWindow.postMessage({type:"tow-studio-scene",action,id:current.scene,track:current.id,time},location.origin);
+ frame.contentWindow.postMessage({type:"tow-studio-scene",action,id:current.scene,track:current.id},location.origin);
 }
 function ensureFrame(){
  if(!current?.scene||frame)return;
- frame=document.createElement("iframe");const url=new URL(current.archiveClip?"./americas-original.html":"../sound-preview/match.html",location.href);
+ frame=document.createElement("iframe");const url=new URL("../sound-preview/match.html",location.href);
  url.searchParams.set("studioScene",current.scene);
  url.searchParams.set("studioTrack",current.id);
  url.searchParams.set("studioBuild",studioBuild);
  const cues=new Set(["hatch","launch","ordinary-impact-b01","mirv-split","mirv-drum"]);
  const sceneTracks=[current,...items.filter(item=>item!==current&&cues.has(item.id)&&current.fullMix)]
   .map(({id,scene,src,cueKind,cueDelayMs,gain,fullMix,arcadePieces,surface,variant})=>({id,scene,src:src?new URL(src).pathname:undefined,cueKind,cueDelayMs,gain,fullMix,arcadePieces,surface,variant}));
- if(!current.archiveClip)url.searchParams.set("studioManifest",JSON.stringify(sceneTracks));
+ url.searchParams.set("studioManifest",JSON.stringify(sceneTracks));
  if(attempt)url.searchParams.set("retry",String(attempt));
- if(!current.archiveClip&&current.scene!=="interface")for(const path of ["maps/world.json","maps/world.map"]){
+ if(current.scene!=="interface")for(const path of ["maps/world.json","maps/world.map"]){
   const href=new URL("../"+path,location.href).href;
   if(![...document.querySelectorAll("link[data-studio-map]")].some(link=>link.href===href)){
    const link=document.createElement("link");link.rel="preload";link.as="fetch";link.crossOrigin="anonymous";link.href=href;link.dataset.studioMap="1";document.head.append(link);
@@ -269,7 +269,7 @@ $("filters").addEventListener("click",event=>{
  for(const other of $("filters").children)other.setAttribute("aria-pressed",String(other===button));
  render();
 });
-$("seek").addEventListener("input",e=>{if(mode==="audio"&&Number.isFinite(audio.duration))audio.currentTime=+e.target.value;else if(mode==="scene"&&current?.archiveClip&&frameReady)sendScene("seek",+e.target.value);});
+$("seek").addEventListener("input",e=>{if(mode==="audio"&&Number.isFinite(audio.duration))audio.currentTime=+e.target.value;});
 $("toggle").onclick=$("phone-toggle").onclick=$("scene-play").onclick=toggle;
 $("scene-loop").onclick=()=>{sceneLoop=!sceneLoop;if(sceneLoop&&!playing())toggle();else update();};
 $("stop-btn").onclick=$("phone-stop").onclick=stop;
