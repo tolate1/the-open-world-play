@@ -2357,3 +2357,170 @@ index a80efc7..d020dcd 100644
          } else sample.drawImage(terrain, -padX, -padY, terrainWidth, terrainHeight);
          sample.imageSmoothingEnabled = campaign;
          sample.drawImage(this.terr, 0, 0);
+--- a/src/client/ui.ts
++++ b/src/client/ui.ts
+@@ -11,10 +11,11 @@
+ /** Haptics + a tap sound for every control that did not get them from h() (D075, rule P8):
+  *  .onclick / addEventListener buttons, summaries, switches, checkboxes and sliders. */
+ export function installGlobalFeedback(): void {
+-  const building = ".game button[data-build-feedback]";
++  // The quick dock contains every placement card, including ones not using building feedback styling.
++  const hoverCard = ".game button[data-build-feedback], .game .quick-dock-slots button[data-quick-item]";
+   document.addEventListener("pointerover", (e) => {
+     if (e.pointerType !== "mouse" || e.buttons) return;
+-    const target = e.target instanceof Element ? e.target.closest(building) : null;
++    const target = e.target instanceof Element ? e.target.closest(hoverCard) : null;
+     if (!target || target.closest("[inert],[disabled],[aria-disabled=true]")) return;
+     if (e.relatedTarget instanceof Node && target.contains(e.relatedTarget)) return;
+     sfx("hover-pop");
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -817,6 +817,7 @@
+   drawStructures(ctx: CanvasRenderingContext2D, v: View, dpr: number, now: number): void {
+     const sim = this.sim;
+     const t = this.t;
++    const art = mapArtScale(v.scale);
+     for (let i = this.tacticalRings.length - 1; i >= 0; i--) {
+       const ring = this.tacticalRings[i];
+       if (ring.until <= now) { this.tacticalRings.splice(i, 1); continue; }
+@@ -833,13 +834,19 @@
+       }
+       if (s.kind === R.S_GRAVITY && (s.owner === this.me || !this.me) && s.gravityTarget !== undefined)
+         this.tacticalRing(ctx, v, s.gravityTarget, 4, "#e4b7ff", .9, "✦");
+-      const size = structureSize(s.kind) * mapArtScale(v.scale);
+-      const px = bucket(size * dpr);
++      const size = structureSize(s.kind);
++      // Cache the same source artwork for a given device pixel ratio at every zoom.
++      const px = bucket(size * dpr * 2);
+       const wx = sim.map.x(s.tile) + 0.5;
+       const wy = sim.map.y(s.tile) + 0.5;
+-      const [sx, sy] = v.toScreen(wx, wy);
+-      const margin = Math.max(60, size * 1.2);
+-      if (sx < -margin || sy < -margin || sx > v.vw + margin || sy > v.vh + margin) continue;
++      const [screenX, screenY] = v.toScreen(wx, wy);
++      const margin = Math.max(60, size * art * 1.2);
++      if (screenX < -margin || screenY < -margin || screenX > v.vw + margin || screenY > v.vh + margin) continue;
++      // Sprite, construction scaffold and attached details share one map transform.
++      ctx.save();
++      ctx.translate(screenX, screenY);
++      ctx.scale(art, art);
++      const sx = 0, sy = 0;
+       const o = sim.owners[s.owner];
+       if (s.kind === R.S_METEOR && s.shot) {
+         const left = Math.max(0, (s.shot.fireAt - sim.tick) / R.TICK_RATE);
+@@ -907,6 +914,7 @@
+         ctx.beginPath();
+         ctx.arc(sx, sy, u * 1.15, -Math.PI / 2, -Math.PI / 2 + TAU * k);
+         ctx.stroke();
++        ctx.restore();
+         continue;
+       }
+       const radius = Math.max(8, u + 2);
+@@ -952,7 +960,6 @@
+       }
+       if (s.kind === R.S_DOME && !s.fieldHp && s.reloadAt > sim.tick) {
+         this.reloadRing(ctx, sx, sy, u, s.reloadAt, ARSENAL.dome.cooldown);
+-        this.tag(ctx, sx, sy + u + 13, Math.ceil((s.reloadAt - sim.tick) / R.TICK_RATE) + " s");
+       }
+       if (s.kind === R.S_EMP && s.activeTick <= sim.tick && s.reloadAt - sim.tick > R.TICK_RATE)
+         this.reloadRing(ctx, sx, sy, u, s.reloadAt, ARSENAL.emp.cooldown);
+@@ -969,13 +976,14 @@
+         ctx.restore();
+       }
+       // live parts
+-      if (s.kind === R.S_FACTORY && !badge && size >= 14 && Math.random() < 0.18) {
++      if (s.kind === R.S_FACTORY && !badge && Math.random() < 0.18) {
++        const tileSize = size * mapArtScale(1);
+         for (const [ox, oy] of [
+           [0.38, -0.95],
+           [0.62, -0.75],
+         ])
+-          this.parts.add(wx + (ox * size) / 2 / v.scale, wy + (oy * size) / 2 / v.scale, 0.6 + Math.random() * 0.4, -1.2 - Math.random() * 0.6, 2.2, (size * 0.05) / v.scale, (size * 0.06) / v.scale, FX.smokeLight(), Blend.Normal, 0.55, 0.3);
+-      } else if (s.kind === R.S_SAM && size >= 14) {
++          this.parts.add(wx + ox * tileSize / 2, wy + oy * tileSize / 2, 0.6 + Math.random() * 0.4, -1.2 - Math.random() * 0.6, 2.2, tileSize * 0.05, tileSize * 0.06, FX.smokeLight(), Blend.Normal, 0.55, 0.3);
++      } else if (s.kind === R.S_SAM) {
+         // Keep the legacy rotating dish for equipped skins; the new badge includes its own dish.
+         if (!badge) {
+           const a = t * 2.2 + s.sid;
+@@ -1017,7 +1025,7 @@
+         } else this.reloadRing(ctx, sx, sy, u, s.reloadAt, R.SILO_COOLDOWN_TICKS);
+       }
+       // level pips
+-      if (s.level > 1 && size >= 12) {
++      if (s.level > 1) {
+         const n = Math.min(s.level, 6);
+         for (let i = 0; i < n; i++) {
+           ctx.fillStyle = "#ffffff";
+@@ -1035,6 +1043,10 @@
+           ctx.fillText(String(s.level), sx, sy + u * 1.7);
+         }
+       }
++      ctx.restore();
++      // The timer is a readable UI label, not a component of the building art.
++      if (s.kind === R.S_DOME && !s.fieldHp && s.reloadAt > sim.tick)
++        this.tag(ctx, screenX, screenY + u * art + 13, Math.ceil((s.reloadAt - sim.tick) / R.TICK_RATE) + " s");
+     }
+   }
+ 
+@@ -1125,7 +1137,7 @@
+           sim.shipInFog(wx, wy)) {
+         ctx.save();
+         ctx.fillStyle = "#b4c9d6";
+-        ctx.beginPath(); ctx.arc(sx, sy, 3.2, 0, TAU); ctx.fill();
++        ctx.beginPath(); ctx.arc(sx, sy, 3.2 * art, 0, TAU); ctx.fill();
+         ctx.restore();
+         continue;
+       }
+@@ -1201,12 +1213,12 @@
+             const points = path.slice(start).map(([x, y]) => v.toScreen(x, y));
+             if (moving) points.push([sx, sy]);
+             if (wakeFinish) finishTrail(ctx, points, wakeFinish,
+-              this.reduceMotion ? 0 : t, wakeFinish.rgb ? 1.45 : 1.9, true);
++              this.reduceMotion ? 0 : t, (wakeFinish.rgb ? 1.45 : 1.9) * art, true);
+             else {
+               const [red, green, blue] = sim.owners[u.owner].color;
+               const tint = `${red},${green},${blue}`;
+               const [tx, ty] = points[0], [hx, hy] = points[points.length - 1];
+-              if (Math.hypot(hx - tx, hy - ty) >= 2) {
++              if (Math.hypot(hx - tx, hy - ty) >= 2 * art) {
+                 const trail = ctx.createLinearGradient(tx, ty, hx, hy);
+                 trail.addColorStop(0, `rgba(${tint},0)`);
+                 trail.addColorStop(1, `rgba(${tint},.75)`);
+@@ -1214,7 +1226,7 @@
+                 ctx.strokeStyle = trail;
+                 ctx.lineCap = "round";
+                 ctx.lineJoin = "round";
+-                ctx.lineWidth = 2;
++                ctx.lineWidth = 2 * art;
+                 ctx.beginPath();
+                 ctx.moveTo(tx, ty);
+                 for (const [px, py] of points.slice(1)) ctx.lineTo(px, py);
+@@ -1316,8 +1328,8 @@
+           ctx.translate(sx, sy);
+           ctx.rotate(t * 1.2);
+           ctx.strokeStyle = "#3e88f7";
+-          ctx.lineWidth = 2.5;
+-          ctx.setLineDash([8, 6]);
++          ctx.lineWidth = 2.5 * art;
++          ctx.setLineDash([8 * art, 6 * art]);
+           ctx.beginPath();
+           ctx.arc(0, 0, L * art * 0.62, 0, TAU);
+           ctx.stroke();
+@@ -1369,7 +1381,7 @@
+       const d=Math.hypot(p[0]-prev[0],p[1]-prev[1]);
+       // Samples still under the sprite would draw in front of the stern.
+       if(points.length===1 && (p[0]-x)*Math.cos(angle)+(p[1]-y)*Math.sin(angle)>-hull*.46)continue;
+-      if(d<.6)continue;
++      if(d<.6*art)continue;
+       const room=maxLength-length;
+       if(d>room){points.push([prev[0]+(p[0]-prev[0])*room/d,prev[1]+(p[1]-prev[1])*room/d]);length=maxLength;break;}
+       points.push(p);length+=d;
+@@ -1390,7 +1402,7 @@
+     ctx.beginPath();ctx.moveTo(...stern);for(const p of points.slice(1))ctx.lineTo(...p);
+     ctx.strokeStyle=shade;ctx.lineWidth=3.5*art;ctx.stroke();
+     ctx.strokeStyle=bright;ctx.lineWidth=1.85*art;ctx.stroke();
+-    if(finish)finishTrail(ctx,points.slice().reverse(),finish,this.reduceMotion?0:t,1.35,true);
++    if(finish)finishTrail(ctx,points.slice().reverse(),finish,this.reduceMotion?0:t,1.35*art,true);
+     ctx.restore();
+   }
+ 
