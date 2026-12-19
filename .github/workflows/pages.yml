@@ -94,6 +94,7 @@ jobs:
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-boat-audio-lab.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-lab-impact-scene.diff"
           GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-studio-playback.diff"
+          GIT_CEILING_DIRECTORIES="$PWD" git -C corresponding-source apply --ignore-space-change "$PWD/online/pages-studio-loading-atlas.diff"
           cp -a online/sound-preview-update/. corresponding-source/public/sound-preview/
           mkdir -p corresponding-source/public/sound-studio
           cp -a online/sound-studio/. corresponding-source/public/sound-studio/

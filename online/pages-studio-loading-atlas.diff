@@ -1,0 +1,228 @@
+--- a/src/client/arsenal-stock-scenarios.ts
++++ b/src/client/arsenal-stock-scenarios.ts
+@@ -4,6 +4,7 @@
+ import { Sim, type Structure, type Unit } from "../core/sim";
+ import type { BuildKind, Fx } from "../core/types";
+ import { croppedLandscape } from "./campaign-landscape";
++import { STUDIO_COUNTRY_SPANS } from "./studio-country-shapes";
+ 
+ const PLAYER = 1, RIVAL = 2, FRONT = 134;
+ const STOCK_BUILDS = ["city", "port", "factory", "defense", "sam", "silo", "airport", "warship", "volcano"] as const;
+@@ -18,6 +19,9 @@
+   far: [.485,.398,.224,.290],
+   union: [.485,.398,.223,.290],
+ };
++const WORLD_REPLAY_COUNTRIES = {
++  near:["dza","sdn"], middle:["mrt","sau"], far:["ner","usa"], union:["ner","usa"],
++} as const;
+ export type StockStage = "select" | "mark" | "build" | "command" | "watch" | "done" | "failed";
+ export type StockResult = "capacity" | "rail" | "sea" | "air" | "ship" | "defense" | "intercept" | "silo" | "eruption" | "damage" | "pulse" | "territory";
+ 
+@@ -81,18 +85,16 @@
+       sim.step(spawn);
+       sim.phase="playing";
+       for(const owner of sim.owners.slice(1))owner.shieldUntil=0;
+-      const extent=worldReplay==="union"?Math.round(map.W*.085):Math.round(map.W*.022);
+-      for(const {p,tile} of spawn){
+-        const x=map.x(tile),y=map.y(tile);
+-        const queue=[tile],seen=new Set(queue);
+-        for(let i=0;i<queue.length;i++){
+-          const cell=queue[i];sim.setOwner(cell,p);
+-          const cx=map.x(cell),cy=map.y(cell);
+-          for(const [nx,ny] of [[cx-1,cy],[cx+1,cy],[cx,cy-1],[cx,cy+1]]){
+-            if(!map.inside(nx,ny)||Math.abs(nx-x)>extent||Math.abs(ny-y)>extent*.8)continue;
+-            const next=map.tile(nx,ny);
+-            if(seen.has(next)||!map.land[next]||(sim.owner[next]&&sim.owner[next]!==p))continue;
+-            seen.add(next);queue.push(next);
++      if(map.W!==2000||map.H!==1000)throw new Error("Studio country atlas needs the World map");
++      const codes = WORLD_REPLAY_COUNTRIES[worldReplay!];
++      for(const {p} of spawn){
++        for(const cell of Array.from(sim.ownedTiles(p)))sim.setOwner(cell,0);
++        const spans=STUDIO_COUNTRY_SPANS[codes[p-1]];
++        for(let i=0;i<spans.length;i+=3){
++          const [y,left,right]=[spans[i],spans[i+1],spans[i+2]];
++          for(let x=left;x<right;x++){
++            const tile=map.tile(x,y);
++            if(map.land[tile])sim.setOwner(tile,p);
+           }
+         }
+       }
+--- a/src/client/sound-studio-scene.ts
++++ b/src/client/sound-studio-scene.ts
+@@ -14,8 +14,21 @@
+ export async function mountSoundStudio(root: HTMLElement, scene: Scene, trackId: string) {
+   let track: Track | undefined;
+   let catalog: Track[]=[];
++  const params=new URLSearchParams(location.search);
+   try {
+-    const response = await fetch(import.meta.env.BASE_URL + "sound-studio/catalog.json");
++    const bundled=params.get("studioManifest");
++    if(bundled&&bundled.length<10000){
++      const parsed: unknown=JSON.parse(bundled);
++      if(Array.isArray(parsed)&&parsed.length<=8&&parsed.every(item=>item&&typeof item.id==="string"))
++        catalog=parsed;
++    }
++  } catch { /* Older direct links fall back to the catalog. */ }
++  track=catalog.find(item=>item.id===trackId&&item.scene===scene);
++  if(!track)try {
++    const catalogUrl=new URL(import.meta.env.BASE_URL+"sound-studio/catalog.json",location.origin);
++    const revision=new URLSearchParams(location.search).get("studioBuild");
++    if(revision)catalogUrl.searchParams.set("v",revision);
++    const response = await fetch(catalogUrl,{signal:AbortSignal.timeout(4200)});
+     if (response.ok) {
+       const result: { items: Track[] } = await response.json();
+       catalog = result.items;
+@@ -131,7 +144,7 @@
+       signal:sceneSignal.signal, arcadePieces:track?.arcadePieces, surface:track?.surface, worldReplay, variant:track?.variant, now:()=>clock, requestFrame: fn=>{ if (ownEpoch===epoch) pending.push(fn); },
+       event:(kind,extra)=>{
+         if (ownEpoch!==epoch) return;
+-        if (kind==="audio-lab-duration" && typeof extra?.seconds==="number" && Number.isFinite(extra.seconds)) {duration=extra.seconds;report();}
++        if (kind==="audio-lab-duration" && typeof extra?.seconds==="number" && Number.isFinite(extra.seconds)) {duration=extra.seconds;if(isReady)report();}
+         if (kind==="audio-lab-ready") { isReady=true;report();if(playWhenReady)action("play"); }
+         if (kind==="audio-lab-error" || kind==="audio-lab-ended") {
+           state=kind==="audio-lab-error"?"error":"ended";duration=Math.max(.1,(clock-2000)/1000);stopAudio();report();
+@@ -168,14 +181,18 @@
+         }
+       },
+     };
+-    void playAudioLab(root,scene,false,runtime).then(()=>{if(ownEpoch===epoch&&control)root.append(control);});
++    void playAudioLab(root,scene,false,runtime).then(()=>{if(ownEpoch===epoch&&control)root.append(control);}).catch(()=>{
++      if(ownEpoch!==epoch)return;
++      isReady=false;state="error";report();
++    });
+   };
+   const tick=(now:number)=>{
+     if(isReady && ((!started&&!drewIdle) || state==="playing")){
+       if(state==="playing"){clock+=Math.min(160,Math.max(0,now-wall));wall=now;}
+       const next=pending;pending=[];
+       if(!started&&next.length)drewIdle=true;
+-      for(const draw of next)draw(clock);
++      try { for(const draw of next)draw(clock); }
++      catch {isReady=false;state="error";stopAudio();report();}
+       if(state==="playing"&&inFlight&&clock>=flightAt)american?.flying(true,false,flightSeconds);
+       if(state==="playing"&&restartAudioAt>0&&clock>=restartAudioAt){restartAudioAt=-1;if(track?.fullMix)playStem("launch");else emitSound();}
+       if(state==="playing"&&(clock-lastReport>=100)){lastReport=clock;report();}
+--- a/src/client/main.ts
++++ b/src/client/main.ts
+@@ -3,7 +3,7 @@
+ import { menuBattle } from "./menu-battle";
+ import type { FriendStatus, SocialState, S2C } from "../core/protocol";
+ import type { MatchConfig } from "../core/types";
+-import { setMusicScene } from "./sound";
++import { setMusicScene } from "./sound";
+ import { GameScreen } from "./game";
+ import { t } from "./i18n";
+ import { loadMap, mapEntry, mapList } from "./maps";
+@@ -40,20 +40,27 @@
+ import "./match-hud-zones.css";
+ import { installTheme } from "./theme";
+ 
+-const labParams = new URLSearchParams(location.search);
+-const labScene = labParams.get("audio-lab");
+-const studioScene = labParams.get("studioScene");
+-const studioTrackId = labParams.get("studioTrack")??"";
+-if (/\/sound-preview\/match\.html$/.test(location.pathname) && studioScene === "interface") {
+-  const root = document.getElementById("app")!;
+-  void import("./studio-ui-examples").then(m=>m.mountStudioUiExample(root,studioTrackId));
+-} else if (/\/sound-preview\/match\.html$/.test(location.pathname) && (studioScene === "capture" || studioScene === "country" || studioScene === "country-strike" || studioScene === "shot" || studioScene === "launch" || studioScene === "boat" || studioScene === "impact" || studioScene === "build" || studioScene === "spawn" || studioScene === "sink")) {
+-  const root = document.getElementById("app")!;
+-  void import("./sound-studio-scene").then(m=>m.mountSoundStudio(root,studioScene,labParams.get("studioTrack")??""));
+-} else if (labScene === "capture" || labScene === "country" || labScene === "country-strike" || labScene === "shot" || labScene === "launch" || labScene === "boat" || labScene === "impact") {
+-  const root = document.getElementById("app")!;
+-  void import("./audio-lab-match").then(m => m.playAudioLab(root, labScene, labParams.get("tempo") === "slow"));
+-} else {
++const labParams = new URLSearchParams(location.search);
++const labScene = labParams.get("audio-lab");
++const studioScene = labParams.get("studioScene");
++const studioTrackId = labParams.get("studioTrack")??"";
++function studioBootError() {
++  const panel=document.getElementById("app");
++  if(panel)panel.textContent="Не удалось загрузить сцену.";
++  if(window.parent!==window)window.parent.postMessage({
++    type:"tow-studio-scene-state",id:studioScene,track:studioTrackId,state:"error",elapsed:0,duration:null,
++  },location.origin);
++}
++if (/\/sound-preview\/match\.html$/.test(location.pathname) && studioScene === "interface") {
++  const root = document.getElementById("app")!;
++  void import("./studio-ui-examples").then(m=>m.mountStudioUiExample(root,studioTrackId)).catch(studioBootError);
++} else if (/\/sound-preview\/match\.html$/.test(location.pathname) && (studioScene === "capture" || studioScene === "country" || studioScene === "country-strike" || studioScene === "shot" || studioScene === "launch" || studioScene === "boat" || studioScene === "impact" || studioScene === "build" || studioScene === "spawn" || studioScene === "sink")) {
++  const root = document.getElementById("app")!;
++  void import("./sound-studio-scene").then(m=>m.mountSoundStudio(root,studioScene,studioTrackId)).catch(studioBootError);
++} else if (labScene === "capture" || labScene === "country" || labScene === "country-strike" || labScene === "shot" || labScene === "launch" || labScene === "boat" || labScene === "impact") {
++  const root = document.getElementById("app")!;
++  void import("./audio-lab-match").then(m => m.playAudioLab(root, labScene, labParams.get("tempo") === "slow"));
++} else {
+ initTelegram();
+ installTheme();
+ installRewardFlight();
+@@ -194,7 +201,7 @@
+   current?.remove();
+   current = el;
+   root.prepend(el);
+-  setMusicScene(el.classList.contains("game") ? "match" : "menu");
++  setMusicScene(el.classList.contains("game") ? "match" : "menu");
+   updateSocialUI();
+ }
+ 
+@@ -398,7 +405,7 @@
+   }
+   updateSocialUI();
+ });
+-net.connect();
++net.connect();
+ void mapList();
+ 
+ if (location.search.includes("showcase")) void import("./dev/showcase").then((m) => ((window as unknown as { __showcase: string }).__showcase = m.showcase().toDataURL("image/png")));
+@@ -438,5 +445,5 @@
+   if (chapter && (stage === 1 || stage === 2)) localStorage.setItem("tow.campaign-stage." + chapter.id, JSON.stringify({ stage, elapsed: 0, gold: 0, personal: true }));
+   if (chapter) startCampaign(chapter);
+ }, 800);
+-
+-}
++
++}
+--- /dev/null
++++ b/src/client/studio-country-shapes.ts
+@@ -0,0 +1,3 @@
++// Demo-only pixel spans. Source: bundled campaign/world-progress.json;
++// registration matches campaign-progress-canvas.ts. Coastlines remain the World raster.
++export const STUDIO_COUNTRY_SPANS = {"dza":[283,970,971,284,967,977,285,956,983,286,949,982,287,942,981,288,940,981,289,937,981,290,935,981,291,932,981,292,930,981,293,927,981,294,925,981,295,922,981,296,923,981,297,924,981,298,924,980,299,924,979,300,924,978,301,924,977,302,924,977,303,924,977,304,924,977,305,924,977,306,925,978,307,926,980,308,927,981,309,928,982,310,928,984,311,918,985,312,918,985,313,914,985,314,914,986,315,913,986,316,913,986,317,912,986,318,913,986,319,910,987,320,909,987,321,908,987,322,907,987,323,906,988,324,905,988,325,892,988,326,891,989,327,889,989,328,888,989,329,886,989,330,886,989,331,886,989,332,886,989,333,886,989,334,886,989,335,886,989,336,886,989,337,887,989,338,889,989,339,890,989,340,892,989,341,893,989,342,895,988,343,896,987,344,898,987,345,900,988,346,901,988,347,903,989,348,904,989,349,906,989,350,907,990,351,909,990,352,910,991,353,911,991,354,913,995,355,915,999,356,916,999,357,918,1000,358,919,1000,359,921,1000,360,923,998,361,924,997,362,926,995,363,927,993,364,929,991,365,930,990,366,932,988,367,934,986,368,935,985,369,937,983,370,938,981,371,940,979,372,940,978,373,940,976,374,940,975,375,940,974,376,942,972,377,944,971,378,948,970,379,952,969,380,952,967,381,952,966,382,952,960,383,952,953],"sdn":[365,1108,1109,366,1108,1114,367,1072,1119,367,1124,1139,368,1072,1120,368,1122,1140,369,1072,1140,370,1072,1141,371,1072,1142,372,1072,1142,373,1072,1141,373,1142,1143,374,1072,1141,375,1072,1142,376,1072,1142,377,1072,1142,378,1072,1142,379,1068,1142,380,1068,1142,381,1068,1142,382,1068,1143,383,1068,1143,384,1068,1143,385,1068,1143,386,1068,1144,387,1068,1146,388,1068,1147,389,1068,1149,390,1068,1148,391,1068,1147,392,1068,1146,393,1068,1145,394,1068,1144,395,1068,1143,396,1068,1141,397,1068,1140,398,1068,1140,399,1068,1140,400,1068,1140,401,1068,1139,402,1065,1139,403,1062,1139,404,1062,1139,405,1062,1138,406,1061,1138,407,1060,1138,408,1059,1138,409,1058,1137,410,1059,1137,411,1060,1137,412,1058,1137,413,1056,1136,414,1057,1136,415,1058,1136,416,1058,1136,417,1057,1135,418,1057,1135,419,1056,1135,420,1059,1132,421,1059,1131,422,1060,1116,422,1118,1130,423,1060,1113,423,1118,1129,424,1061,1113,424,1118,1129,425,1061,1114,425,1118,1129,426,1062,1114,426,1118,1129,427,1062,1115,427,1118,1129,428,1063,1114,428,1118,1129,429,1063,1113,429,1118,1129,430,1064,1113,430,1119,1126,431,1064,1112,431,1120,1125,432,1065,1077,432,1079,1111,432,1121,1125,433,1065,1075,433,1079,1110,433,1122,1125,434,1066,1074,434,1080,1099,434,1102,1110,434,1123,1125,435,1066,1074,435,1081,1098,435,1104,1109,435,1123,1125,436,1066,1073,436,1081,1086,436,1089,1096,436,1124,1125,437,1065,1072,437,1082,1083,437,1090,1095,437,1124,1125,438,1065,1072,439,1065,1071,440,1064,1070,441,1064,1069],"mrt":[337,886,887,338,886,889,339,886,890,340,886,892,341,886,893,342,886,895,343,886,896,344,886,898,345,868,900,346,868,901,347,868,903,348,868,904,349,868,906,350,868,907,351,868,909,352,868,899,353,868,899,354,868,899,355,868,899,356,868,899,357,868,900,358,868,900,359,868,900,360,866,900,361,864,900,362,862,900,363,860,900,364,860,900,365,861,900,366,861,900,367,861,900,368,861,900,369,862,901,370,862,901,371,840,841,371,862,901,372,840,841,372,851,901,373,840,901,374,842,901,375,842,901,376,843,901,377,844,901,378,844,901,379,842,901,380,842,902,381,842,902,382,842,902,383,843,902,384,843,902,385,843,902,386,843,902,387,844,902,388,844,902,389,844,902,390,844,902,391,844,902,392,844,903,393,843,903,394,843,903,395,843,903,396,843,903,397,843,903,398,843,844,398,856,904,399,842,844,399,858,905,400,842,843,400,860,905,401,842,843,401,861,905,402,861,905,403,861,905,404,862,870,404,872,875,405,862,869,405,874,875,406,864,868,407,866,867],"sau":[311,1152,1159,312,1149,1160,313,1146,1162,314,1143,1163,315,1140,1165,316,1142,1166,317,1143,1168,318,1145,1169,319,1146,1171,320,1145,1172,321,1143,1174,322,1142,1175,323,1140,1177,324,1139,1178,325,1137,1180,326,1136,1181,327,1128,1183,328,1128,1191,329,1127,1199,330,1127,1199,331,1127,1205,332,1126,1205,333,1126,1206,334,1131,1206,335,1131,1207,336,1132,1208,337,1133,1209,338,1133,1210,339,1134,1211,340,1134,1212,341,1135,1213,342,1136,1213,343,1136,1213,344,1137,1213,345,1138,1213,346,1138,1213,347,1138,1214,348,1138,1214,349,1138,1215,350,1141,1215,351,1141,1216,352,1142,1216,353,1142,1221,354,1144,1220,355,1145,1219,356,1147,1220,357,1148,1222,358,1149,1223,359,1149,1224,360,1150,1226,361,1150,1227,362,1151,1234,363,1151,1241,364,1152,1242,365,1152,1243,366,1151,1244,367,1150,1245,368,1151,1245,369,1151,1244,370,1152,1244,371,1152,1244,372,1152,1243,373,1153,1243,374,1153,1243,375,1153,1242,376,1154,1242,377,1154,1242,378,1157,1241,379,1160,1241,380,1161,1236,381,1161,1232,382,1162,1227,383,1162,1223,384,1163,1219,385,1164,1215,386,1164,1211,387,1165,1207,388,1165,1205,389,1166,1203,390,1167,1202,391,1167,1201,392,1168,1177,392,1185,1200,393,1168,1176,393,1194,1199,394,1169,1176,394,1195,1198,395,1166,1167,395,1170,1176,395,1196,1197,396,1166,1168,396,1170,1175,397,1166,1169,397,1171,1175,398,1171,1174,399,1172,1173],"ner":[359,1000,1001,360,998,1005,361,997,1009,361,1018,1019,362,995,1011,362,1015,1019,363,993,1019,364,991,1019,365,990,1019,366,988,1019,367,986,1019,368,985,1019,369,983,1019,370,981,1019,371,979,1020,372,978,1020,373,976,1021,374,975,1021,375,974,1022,376,972,1022,377,971,1023,378,970,1023,379,969,1023,380,967,1023,381,966,1023,382,962,1022,383,958,1022,384,958,1022,385,958,1022,386,958,1022,387,958,1022,388,958,1022,389,958,1022,390,958,1022,391,958,1021,392,958,1021,393,958,1021,394,958,1021,395,958,1021,396,958,1020,397,958,1019,398,958,1018,399,958,1018,400,958,1017,401,957,1016,402,957,1015,403,954,1014,404,945,1013,405,936,1012,406,936,1012,407,935,1011,408,935,1010,409,934,1009,410,935,1009,411,936,1010,412,937,1010,413,938,1011,414,940,959,414,971,1009,415,940,957,415,971,1008,416,940,957,416,972,976,416,981,993,416,999,1006,417,940,957,417,972,973,417,983,992,417,1004,1005,418,941,956,418,986,990,419,942,956,419,988,989,420,947,956,421,947,956,422,948,949,422,951,956,423,948,949,423,952,955,424,953,955,425,954,955],"usa":[93,64,71,93,72,73,94,60,69,94,71,74,95,56,67,95,70,76,95,88,89,96,53,68,96,69,77,96,83,88,97,44,47,97,50,91,97,104,109,98,41,46,98,48,93,98,99,110,99,30,116,99,138,139,100,32,121,100,132,142,101,31,145,101,146,149,102,29,149,103,27,151,104,26,151,105,24,151,106,17,151,107,10,151,108,10,151,109,8,151,110,12,151,111,15,151,112,19,151,113,22,151,114,23,151,115,23,151,116,24,151,117,24,151,118,33,34,118,35,151,119,22,25,119,33,151,120,17,24,120,34,36,120,44,151,121,10,23,121,34,151,122,8,24,122,32,151,123,5,151,124,3,151,125,0,151,126,8,151,127,6,151,128,7,151,129,8,151,130,9,34,130,38,151,131,10,31,131,36,151,132,38,151,133,40,151,134,40,151,135,32,33,135,40,151,135,1980,1989,136,31,33,136,40,151,136,1980,1990,137,30,151,137,1980,1997,138,30,151,138,1989,1995,139,20,151,139,1990,1993,140,21,151,141,16,17,141,18,151,142,16,151,143,15,151,144,15,151,145,12,151,146,13,151,147,10,151,148,17,151,149,16,151,150,17,98,150,103,114,150,115,151,151,16,113,151,116,117,151,118,151,152,16,110,152,111,113,152,120,129,152,130,151,153,10,11,153,14,91,153,94,113,153,116,117,153,118,127,153,129,151,153,162,163,153,1972,1975,154,7,13,154,19,32,154,33,89,154,93,112,154,115,118,154,119,122,154,126,128,154,129,151,154,156,162,154,1975,1977,155,4,15,155,20,31,155,32,87,155,92,113,155,114,119,155,120,121,155,126,161,155,1977,1979,156,7,15,156,21,27,156,35,84,156,91,112,156,113,116,156,139,148,156,149,157,156,160,163,157,10,15,157,22,23,157,35,82,157,90,103,157,104,111,157,112,113,157,146,147,157,148,155,157,160,164,157,182,183,158,36,81,158,93,100,158,160,166,158,179,184,159,36,80,159,90,99,159,158,168,159,176,185,160,36,78,160,93,98,160,161,169,160,176,182,160,183,187,161,34,77,161,96,97,161,164,188,162,34,41,162,46,60,162,62,80,162,167,173,162,178,182,162,184,189,163,34,37,163,38,43,163,48,55,163,56,57,163,62,83,163,169,177,163,178,183,163,185,190,164,50,54,164,60,81,164,172,176,164,178,184,164,185,192,165,52,53,165,58,79,165,84,91,165,174,175,165,176,177,165,178,185,165,186,193,166,60,79,166,84,90,166,177,181,166,185,186,166,190,194,167,58,79,167,80,87,167,88,89,167,176,189,167,190,195,168,58,75,168,81,86,168,178,184,168,186,190,168,194,196,169,58,72,169,78,89,169,180,191,169,192,197,170,57,68,170,76,86,170,187,190,170,194,198,171,54,67,171,74,87,171,180,185,171,186,189,171,192,199,172,53,66,172,75,77,172,78,80,172,82,84,172,181,185,172,186,188,172,194,200,173,52,65,173,76,77,173,78,79,173,82,83,173,182,187,173,188,195,173,196,201,174,48,60,174,184,186,174,188,202,175,44,55,175,184,187,175,188,203,176,44,54,176,185,187,176,189,191,176,195,198,176,201,208,177,43,57,177,186,187,177,188,190,177,192,197,177,198,213,178,43,56,178,188,190,178,191,193,178,194,196,178,199,205,178,206,213,179,36,53,179,54,55,179,188,189,179,190,191,179,194,199,179,200,203,179,204,205,179,206,213,180,34,43,180,47,49,180,194,202,180,203,206,180,207,213,181,30,39,181,40,43,181,48,49,181,192,193,181,194,201,181,202,213,182,29,31,182,32,36,182,40,43,182,192,194,182,195,200,182,204,207,182,208,213,183,24,31,183,34,35,183,40,43,183,44,47,183,50,51,183,192,201,183,204,213,184,21,28,184,44,46,184,49,51,184,199,201,184,207,212,185,18,29,185,44,45,185,48,51,185,200,201,185,206,211,186,19,25,187,12,13,187,20,21,188,12,14,189,6,11,189,12,15,190,7,11,191,0,1,191,8,11,192,0,2,192,5,10,192,1999,2000,193,0,9,193,1997,2000,194,1996,2000,195,1892,1897,195,1988,1989,195,1994,1997,196,1893,1896,196,1988,1990,197,1894,1895,197,1900,1901,197,1988,1991,198,1899,1901,199,1898,1901,199,1920,1921,199,1966,1967,199,1968,1975,200,1919,1921,200,1963,1967,200,1969,1973,201,1918,1921,201,1944,1949,201,1952,1955,201,1960,1967,201,1970,1971,202,1945,1948,202,1951,1954,203,1926,1931,203,1946,1947,203,1950,1953,215,406,409,216,406,409,217,252,409,218,253,409,219,254,419,220,254,421,221,242,253,221,254,423,221,430,431,221,444,445,222,242,253,222,255,425,222,428,435,222,441,447,223,243,253,223,254,255,223,256,449,224,243,252,224,253,254,224,255,452,225,243,253,225,254,454,225,550,551,226,243,456,226,549,555,227,244,458,227,548,559,228,244,461,228,548,559,229,244,463,229,547,559,230,245,464,230,546,559,231,244,467,231,545,559,232,248,468,232,544,559,233,244,471,233,543,559,234,244,471,234,543,559,235,244,471,235,542,561,236,244,474,236,541,561,237,244,477,237,540,561,238,244,477,238,529,561,239,244,477,239,518,562,240,244,478,240,517,562,241,244,478,241,516,563,242,244,478,242,514,552,242,553,560,243,244,478,243,513,553,243,554,555,243,556,557,244,244,478,244,512,553,245,244,479,245,511,553,246,244,479,246,509,547,247,244,479,247,494,547,248,244,479,248,495,544,249,243,478,249,495,543,250,243,478,250,496,542,251,242,478,251,496,541,252,242,477,252,492,542,253,243,477,253,489,543,254,243,475,254,485,542,255,243,473,255,481,541,255,544,545,256,243,474,256,478,543,256,544,546,257,244,547,258,244,541,258,542,543,258,545,547,259,244,537,259,538,539,259,542,543,259,544,547,260,244,528,260,545,547,261,244,533,261,534,535,261,546,547,262,244,534,263,244,531,263,532,533,264,243,523,265,242,525,266,244,524,267,246,524,268,246,517,268,518,523,269,246,517,269,518,521,269,522,523,270,246,511,270,512,517,270,518,521,271,246,509,271,511,521,272,246,509,272,511,520,273,246,519,274,248,510,274,511,519,275,249,519,276,251,505,276,509,517,277,250,505,277,506,507,277,510,511,277,512,517,278,250,253,278,257,508,278,512,516,279,250,251,279,254,255,279,260,511,279,512,515,280,254,256,280,258,508,280,509,510,280,513,514,281,254,511,281,512,514,282,255,507,282,508,511,282,512,513,283,256,509,283,510,511,283,512,513,284,257,509,285,258,513,286,257,513,287,256,514,288,257,510,288,511,514,289,258,511,289,512,514,290,259,512,290,513,515,291,260,513,291,514,515,292,261,507,292,508,512,293,262,508,293,510,511,293,512,515,294,263,508,294,512,514,295,264,511,295,512,513,296,264,509,297,264,507,298,267,504,299,266,267,299,268,269,299,270,503,300,265,267,300,268,270,300,273,499,300,500,503,301,264,267,301,268,271,301,276,497,301,500,503,302,278,496,303,279,495,304,281,494,305,282,493,306,283,491,307,283,490,308,284,291,308,296,488,309,284,285,309,296,487,310,299,486,311,303,487,312,306,486,313,309,485,314,313,333,314,344,484,315,316,333,315,345,483,316,347,483,317,349,483,318,350,483,319,352,483,320,352,439,320,445,447,320,448,450,320,451,454,320,456,483,321,353,437,321,444,447,321,448,449,321,450,453,321,454,483,322,353,437,322,459,465,322,468,483,323,353,439,323,459,464,323,470,483,324,354,366,324,371,407,324,408,424,324,426,438,324,460,462,324,471,483,325,354,366,325,372,407,325,408,411,325,412,423,325,427,437,325,460,461,325,471,484,326,357,365,326,373,407,326,408,410,326,429,434,326,435,439,326,472,484,327,360,364,327,374,407,327,408,409,327,430,435,327,438,441,327,473,485,328,361,364,328,375,404,328,438,440,328,473,485,329,362,363,329,376,403,329,438,439,329,474,486,330,377,402,330,474,486,331,378,399,331,400,401,331,474,487,332,379,396,332,474,487,333,380,396,333,474,488,334,381,395,334,474,488,335,382,395,335,474,475,335,476,489,336,382,395,336,475,489,337,383,395,337,474,489,338,383,391,338,476,489,339,383,395,339,476,489,340,383,395,340,476,490,341,384,395,341,476,477,341,478,491,342,384,395,342,479,491,343,384,395,343,478,490,344,389,395,344,479,490,345,394,395,345,480,490,346,483,490,347,483,489,348,484,489,349,484,489,365,48,49,366,47,50,367,46,51,369,54,57,370,55,58,371,56,59,373,64,69,374,65,68,375,66,67,377,68,69,378,68,70,379,68,72,380,68,73,381,68,75,382,68,74,383,68,73,384,69,72,385,70,71]};
+--- a/tools/tow-studio-territory-qa.ts
++++ b/tools/tow-studio-territory-qa.ts
+@@ -4,11 +4,28 @@
+ import { GameMap } from "../src/core/map";
+ import { N_ATOM, N_MIRV } from "../src/core/rules";
+ import { stockScene } from "../src/client/arsenal-stock-scenarios";
++import { STUDIO_COUNTRY_SPANS } from "../src/client/studio-country-shapes";
++const codes={near:["dza","sdn"],middle:["mrt","sau"],far:["ner","usa"],union:["ner","usa"]} as const;
++function assertAtlasOwners(sim:ReturnType<typeof stockScene>["sim"],id:keyof typeof codes){
++ for(const [i,code] of codes[id].entries()){
++  const spans=STUDIO_COUNTRY_SPANS[code];
++  let expected=0;
++  for(let n=0;n<spans.length;n+=3){
++   for(let x=spans[n+1];x<spans[n+2];x++){
++    const tile=sim.map.tile(x,spans[n]);
++    if(sim.map.land[tile]){assert.equal(sim.owner[tile],i+1,code);expected++;}
++   }
++  }
++  assert.equal(sim.owners[i+1].tiles,expected,code+" must only own atlas land");
++ }
++}
++
+ const map=new GameMap(JSON.parse(readFileSync("public/maps/world.json","utf8")),gunzipSync(readFileSync("public/maps/world.map")));
+ for(const d of ["near","middle","far"] as const){
+  for(const surface of [undefined,"water"] as const){
+   const scene=stockScene(map,"n"+N_ATOM,["Вы","Соперник"],d,surface,false,d);
+   assert(scene.sim.owners[1].tiles>200&&scene.sim.owners[2].tiles>200);
++  assertAtlasOwners(scene.sim,d);
+   assert(scene.arm()&&scene.confirm(scene.tile));
+   let found=false;
+   for(let i=0;i<200;i++){
+@@ -25,6 +42,7 @@
+ }
+ const union=stockScene(map,"n"+N_MIRV,["Вы","Соперник"],undefined,undefined,true,"union");
+ union.sim.mirvsLaunched=1;
++assertAtlasOwners(union.sim,"union");
+ const before=union.sim.owners[2].tiles;
+ assert(before>1_000);assert(union.arm()&&union.confirm(union.tile));
+ let beats=0,splits=0;
