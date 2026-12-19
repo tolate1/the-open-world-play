@@ -6330,3 +6330,359 @@ index a80efc7..d020dcd 100644
 +assert(altered>1000&&sim.owners[2].tiles>0);
 +for(let t=0;t<map.N;t++)if(!opened.has(t))assert.equal(sim.owner[t],old[t]);
 +console.log({cost,split,first,flightFrames,resolved,eventTicks:ordered.length,altered,left:sim.owners[2].tiles});
+--- /dev/null
++++ b/src/client/americas-audio.ts
+@@ -0,0 +1,130 @@
++// The owner's «Союз Америк» v25 audio edit, driven by game presentation events.
++// Does not own match state, animation, scheduling of impacts, or gameplay geometry.
++const CUES={hatch:"americas-hatch.mp3",flight:"americas-flight.mp3",split:"americas-split.m4a",impact:"americas-impact.ogg"} as const;
++const bytes=new Map<keyof typeof CUES,Promise<ArrayBuffer>>();
++function fetchCue(key:keyof typeof CUES){
++ let pending=bytes.get(key);
++ if(!pending){
++  pending=fetch(import.meta.env.BASE_URL+"sound-preview/cues/"+CUES[key]).then(r=>{
++   if(!r.ok)throw Error("Audio unavailable");return r.arrayBuffer();
++  }).catch(e=>{bytes.delete(key);throw e;});
++  bytes.set(key,pending);
++ }
++ return pending;
++}
++export class AmericasAudio{
++ private readonly gain:GainNode;
++ private readonly comp:DynamicsCompressorNode;
++ private readonly buffers=new Map<keyof typeof CUES,AudioBuffer>();
++ private readonly voices=new Set<AudioBufferSourceNode>();
++ private loading?:Promise<unknown>;
++ private flight?:{node:AudioBufferSourceNode;level:GainNode;started:number;length:number};
++ private offset=0;
++ constructor(private readonly ac:AudioContext,output:AudioNode){
++  this.gain=ac.createGain();
++  this.comp=ac.createDynamicsCompressor();this.comp.threshold.value=-16;this.comp.ratio.value=8;
++  this.comp.attack.value=.003;this.comp.release.value=.13;
++  this.gain.connect(this.comp).connect(output);
++ }
++ preload(){
++  this.loading??=Promise.allSettled((Object.keys(CUES) as (keyof typeof CUES)[]).map(async key=>{
++   const decoded=await this.ac.decodeAudioData((await fetchCue(key)).slice(0));
++   this.buffers.set(key,key==="split"?trimPixBuffer(this.ac,decoded):decoded);
++  }));
++  return this.loading;
++ }
++ volume(value:number){this.gain.gain.setTargetAtTime(value,this.ac.currentTime,.025);}
++ cue(kind:"hatch"|"split"|"impact",near=1,first=false){
++  const buf=this.buffers.get(kind);
++  if(!buf||this.ac.state!=="running"||near<=.01)return;
++  const now=this.ac.currentTime,node=this.ac.createBufferSource(),level=this.ac.createGain();
++  level.gain.setValueAtTime((kind==="hatch"?.82:kind==="split"?.66:first?.84:.68)*near,now);
++  node.buffer=buf;node.connect(level).connect(this.gain);this.voices.add(node);node.start();
++  node.onended=()=>{this.voices.delete(node);node.disconnect();level.disconnect();};
++  return {buffer:buf,at:now,context:this.ac};
++ }
++ flying(playing:boolean,preserve=false,seconds=0,volume=1){
++  const ac=this.ac,now=ac.currentTime;
++  const old=this.flight;
++  if(!playing||volume<=0){
++   if(old){this.flight=undefined;if(preserve)this.offset+=Math.max(0,now-old.started);
++    old.level.gain.cancelScheduledValues(now);old.level.gain.setTargetAtTime(0,now,.013);
++    try{old.node.stop(now+.055);}catch{}
++   }
++   if(!preserve)this.offset=0;
++   return;
++  }
++  if(old||ac.state!=="running"||seconds<=this.offset+.035)return;
++  const recording=this.buffers.get("flight");if(!recording)return;
++  const node=ac.createBufferSource(),level=ac.createGain();
++  const remaining=seconds-this.offset;
++  const tone=ac.createBiquadFilter();tone.type="highshelf";tone.frequency.value=1450;tone.gain.value=-3.5;
++  node.buffer=matchFlightLength(ac,recording,seconds);
++  if(this.offset>=node.buffer.duration)return;
++  const fadeIn=Math.min(this.offset<.04?.012:.045,remaining*.3),fadeOut=Math.min(.075,remaining*.4),amp=.23*volume;
++  level.gain.setValueAtTime(0,now);level.gain.linearRampToValueAtTime(amp,now+fadeIn);
++  level.gain.setValueAtTime(amp,now+remaining-fadeOut);level.gain.linearRampToValueAtTime(0,now+remaining);
++  node.connect(level).connect(tone).connect(this.gain);
++  this.flight={node,level,started:now,length:seconds};
++  node.start(now,this.offset);
++  node.stop(now+remaining);
++  node.onended=()=>{
++    if(this.flight?.node===node){this.flight=undefined;this.offset=seconds;}
++    node.disconnect();level.disconnect();tone.disconnect();
++  };
++ }
++ silence(preserve=false){
++  this.flying(false,preserve);
++  for(const node of this.voices)try{node.stop();}catch{}
++  this.voices.clear();
++ }
++}
++
++let flightTake:{input:AudioBuffer;count:number;buffer:AudioBuffer}|undefined;
++function matchFlightLength(ac:AudioContext,input:AudioBuffer,seconds:number){
++ const rate=input.sampleRate, count=Math.ceil(seconds*rate);
++ if(count<=input.length)return input;
++ if(flightTake?.input===input&&flightTake.count===count)return flightTake.buffer;
++ const overlap=Math.round(rate*.12), headEnd=input.length-Math.round(rate*.32);
++ const loopStart=Math.round(rate*.70), tailStart=count-(input.length-headEnd);
++ if(headEnd<=loopStart+2*overlap||headEnd<=2*overlap)return input;
++ const buffer=ac.createBuffer(input.numberOfChannels,count,rate);
++ for(let c=0;c<input.numberOfChannels;c++){
++  const src=input.getChannelData(c), dst=buffer.getChannelData(c);
++  dst.set(src.subarray(0,headEnd));
++  for(let dest=headEnd-overlap;dest<tailStart;dest+=headEnd-loopStart-overlap){
++   const n=Math.min(headEnd-loopStart,count-dest);
++   for(let j=0;j<n;j++){
++    const f=j<overlap?.5-.5*Math.cos(Math.PI*j/overlap):1;
++    dst[dest+j]=dst[dest+j]*(1-f)+src[loopStart+j]*f;
++   }
++  }
++  for(let j=-overlap;j<input.length-headEnd;j++){
++   const f=j<0?.5-.5*Math.cos(Math.PI*(j+overlap)/overlap):1;
++   dst[tailStart+j]=dst[tailStart+j]*(1-f)+src[headEnd+j]*f;
++  }
++ }
++ flightTake={input,count,buffer};
++ return buffer;
++}
++function trimPixBuffer(ac:AudioContext,buffer:AudioBuffer){
++ const source=buffer.getChannelData(0),win=Math.max(1,Math.round(buffer.sampleRate*.008));
++ const limit=Math.min(source.length,Math.round(buffer.sampleRate*3));
++ const energies=[];
++ for(let i=0;i<limit;i+=win){
++  let sum=0;for(let j=i;j<Math.min(i+win,limit);j++)sum+=source[j]*source[j];
++  energies.push(Math.sqrt(sum/win));
++ }
++ const peak=Math.max(...energies);
++ const onset=energies.findIndex(level=>level>Math.max(.006,peak*.25));
++ const offset=Math.max(0,(onset-1)*win);
++ const len=Math.min(buffer.length-offset,Math.ceil(buffer.sampleRate*.94));
++ const trimmed=ac.createBuffer(buffer.numberOfChannels,len,buffer.sampleRate);
++ const fade=Math.min(len,Math.round(.09*buffer.sampleRate));
++ for(let k=0;k<buffer.numberOfChannels;k++){
++  const out=trimmed.getChannelData(k);
++  out.set(buffer.getChannelData(k).subarray(offset,offset+len));
++  for(let i=0;i<fade;i++)out[len-fade+i]*=1-(i+1)/fade;
++ }
++ return trimmed;
++}
+--- a/src/client/sound.ts
++++ b/src/client/sound.ts
+@@ -1,3 +1,4 @@
++import { AmericasAudio } from "./americas-audio";
+ // Game and UI sounds: real recordings (Freesound via Openverse, CC0 / CC BY) and EarShot-bank UI
+ // ticks, trimmed and loudness-matched by tools/sfx_build.py into public/sfx/*.mp3 (credits: CREDITS.md).
+ // WebAudio: every sound is decoded once; repeated sounds get a small random pitch so they never
+@@ -280,6 +281,7 @@
+ export function preloadSounds(): void {
+   if (!ac()) return;
+   syncMusic();
++  americaBus();
+   for (const n of Object.keys(MIX) as Sfx[]) void load(n);
+ }
+ 
+@@ -380,6 +382,34 @@
+   return values;
+ }
+ 
++let americaMixer:AmericasAudio|undefined;
++function americaBus(){
++ const context=ac();
++ if(!context||!output)return;
++ const mix=americaMixer??=new AmericasAudio(context,output);
++ void mix.preload();return mix;
++}
++export function americasSound(kind:"hatch"|"split"|"impact",near=1,first=false):(()=>number)|undefined{
++ if(document.hidden||!volumes.effects.value)return;
++ const gain=near*volumes[kind==="impact"?"explosions":"shots"].value/100;
++ const note=americaBus()?.cue(kind,gain,first);
++ if(!note||kind!=="impact")return;
++ const samples=impactEnvelope(note.buffer);
++ return ()=>{const i=Math.max(0,(note.context.currentTime-note.at)/.02),k=Math.floor(i),f=i-k;
++  return ((samples[k]??0)*(1-f)+(samples[k+1]??0)*f)*gain*Math.sqrt(volumes.effects.value/100);
++ };
++}
++export function americasFlight(playing:boolean, keepPosition=false, seconds=0){
++ if(!playing||document.hidden||!volumes.effects.value){
++   if(keepPosition||document.hidden)americaMixer?.silence(true);
++   else americaMixer?.flying(false);
++   return;
++ }
++ americaBus()?.flying(true,false,seconds,volumes.shots.value/100);
++}
++export function stopAmericasAudio(){americaMixer?.silence();}
++document.addEventListener("visibilitychange",()=>{if(document.hidden)americaMixer?.silence(true);});
++
+ let mirvFlight: {source:AudioBufferSourceNode; level:GainNode; started:number} | undefined;
+ let mirvOffset=0;
+ export function syncMirvFlight(playing:boolean, keepPosition=false):void {
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -22,7 +22,7 @@
+ import { closingConfirmation, haptic } from "./tg";
+ import { h, icon, modal, toast } from "./ui";
+ import { showHelp } from "./help";
+-import { artilleryGain, sfx, stopCountryImpactSounds, syncMirvFlight, tectonicRumble } from "./sound";
++import { americasFlight, americasSound, artilleryGain, sfx, stopAmericasAudio, stopCountryImpactSounds, syncMirvFlight, tectonicRumble } from "./sound";
+ import { CaptureCadence } from "./capture-cadence";
+ import { arsenalCode, arsenalDockOrder, arsenalKeyLabel, arsenalKeySettings } from "./arsenal-keys";
+ import { soundSettings } from "./sound-settings";
+@@ -279,7 +279,8 @@
+     cancelAnimationFrame(this.raf);
+     this.r.disposeCountryPresentation();
+     stopCountryImpactSounds();
+-    syncMirvFlight(false);
++    syncMirvFlight(false);
++    stopAmericasAudio();
+     for (const id of this.launchSounds) clearTimeout(id);
+     this.launchSounds.clear();
+     this.stopSpectators?.();
+@@ -317,7 +318,8 @@
+     const prevPhase = sim.phase;
+     const previousCapital = sim.owners[this.s.me]?.spawnTile;
+     this.s.pump(now);
+-    const ownCarrier = sim.units.some(u=>!u.dead && u.kind===R.U_NUKE && u.nk===R.N_MIRV && u.owner===this.s.me);
++    const carrier = sim.units.find(u=>!u.dead && u.kind===R.U_NUKE && u.nk===R.N_MIRV && u.owner===this.s.me);
++    const ownCarrier=!!carrier;
+     if(this.ownMirvCarrier&&!ownCarrier&&sim.fx.some(f=>f.k==="split")){
+       this.ownMirvTail=true;this.mirvImpactBeats=0;
+     }
+@@ -358,7 +360,11 @@
+       if (this.r.takeCountryImpact() && !document.hidden) sfx("mirv-drum", this.mirvImpactBeats++ === 0 ? .92 : .77);
+     }
+     if(this.ownMirvTail&&!this.r.countryPresentationPending()&&!sim.hasArcadePieces(this.s.me))this.ownMirvTail=false;
+-    syncMirvFlight(!this.s.paused&&sim.phase==="playing"&&(ownCarrier||this.ownMirvTail),
++    if(sim.cfg.arcadePieceEventsV1){
++      const length=(carrier?.ticks??0)*this.r.world.tickMs/1000, delay=Math.min(.53,length*.146);
++      americasFlight(!!carrier&&!this.s.paused&&sim.phase==="playing"&&carrier.t*this.r.world.tickMs/1000>=delay,
++        this.s.paused,Math.max(0,length-delay));
++    }else syncMirvFlight(!this.s.paused&&sim.phase==="playing"&&(ownCarrier||this.ownMirvTail),
+       sim.phase==="playing"&&this.s.paused&&(ownCarrier||this.ownMirvTail));
+     if (prevPhase === "spawn" && sim.phase === "playing") {
+       this.updateHud();
+@@ -428,6 +434,11 @@
+         break;
+       case "nuke":
+         if (f.nk===R.N_WARHEAD&&this.r.countryPresentationPending()) break;
++        if(f.arcadePiece){
++          const pulse=americasSound("impact",Math.max(.18,near),this.mirvImpactBeats++===0);
++          if(pulse)this.r.playImpactMotion(f.tile,f.r,pulse);
++          break;
++        }
+         if (f.artilleryImpact) break; // The selected dry cue already played at the muzzle.
+         if (f.nk === R.N_ATOM || f.nk === R.N_HYDROGEN) {
+           const pulse = sfx("ordinary-impact-b01", Math.max(.18, near));
+@@ -438,10 +449,14 @@
+         sfx("intercept", Math.max(0.2, near));
+         break;
+       case "split":
+-        if(!document.hidden) sfx("mirv-split",Math.max(.18,near));
++        if(sim.cfg.arcadePieceEventsV1){americasFlight(false);americasSound("split",Math.max(.18,near));}
++        else if(!document.hidden)sfx("mirv-split",Math.max(.18,near));
+         break;
+       case "launch":
+         if (f.silo && f.owner === this.s.me) {
++          if(sim.cfg.arcadePieceEventsV1&&sim.units.some(u=>!u.dead&&u.kind===R.U_NUKE&&u.nk===R.N_MIRV&&u.owner===f.owner&&u.srcTile===f.tile&&u.t<=1)){
++            americasSound("hatch");break;
++          }
+           sfx("hatch");
+           const id = window.setTimeout(() => {
+             this.launchSounds.delete(id);
+--- a/src/client/sound-studio-scene.ts
++++ b/src/client/sound-studio-scene.ts
+@@ -1,3 +1,4 @@
++import { AmericasAudio } from "./americas-audio";
+ import { playAudioLab, type LabRuntime } from "./audio-lab-match";
+ import type { LabScene } from "./audio-lab-fixture";
+ 
+@@ -28,6 +29,16 @@
+   let audio: HTMLAudioElement | undefined;
+   let launchCue = -1;
+   let restartAudioAt = -1;
++  let american:AmericasAudio|undefined, webAudio:AudioContext|undefined, flightSeconds=0, flightAt=0, impacts=0, inFlight=false;
++  function enableReference(resume=true){
++    if(!track?.arcadePieces)return;
++    try{
++      webAudio??=new AudioContext();
++      american??=new AmericasAudio(webAudio,webAudio.destination);
++      if(resume)void webAudio.resume().catch(()=>{});
++      return american.preload();
++    }catch{}
++  }
+   const stems = new Map<string,HTMLAudioElement>();
+   const live = new Set<HTMLAudioElement>();
+   const sourceFor = (item: Track | undefined) => {
+@@ -52,6 +63,7 @@
+     node.loop=loop;node.currentTime=0;void node.play().catch(()=>{});
+   };
+   const stopAudio = () => {
++    american?.silence();inFlight=false;
+     live.clear();
+     for(const node of [audio,frontAudio,...stems.values(),...tails])if(node)node.pause();
+   };
+@@ -80,15 +92,17 @@
+   function action(kind: string) {
+     if (kind === "stop") { openScene("stopped"); return; }
+     if (kind === "pause" && state === "playing") {
+-      state = "paused";
++      state = "paused";american?.silence(true);
+       for(const node of [audio,frontAudio,...stems.values(),...tails])if(node&&!node.paused&&!node.ended){live.add(node);node.pause();}
+       report();return;
+     }
+     if (kind !== "play" || !isReady || state === "playing") return;
+     if (state === "ended" || state === "error") { openScene("ready",true);return; }
+-    if (state === "paused") {for(const node of live)void node.play().catch(()=>{});live.clear();}
++    void enableReference();
++    if (state === "paused") {for(const node of live)void node.play().catch(()=>{});live.clear();if(inFlight&&clock>=flightAt)american?.flying(true,false,flightSeconds);}
+     state = "playing";started = true;wall = performance.now();report();
+   }
++  if(track?.arcadePieces)void enableReference(false);
+   const control = embedded ? undefined : document.createElement("button");
+   if (control) {
+     control.onclick=()=>action(state === "playing" ? "pause" : "play");
+@@ -104,9 +118,9 @@
+     const ownEpoch = ++epoch;
+     sceneSignal?.abort();sceneSignal=new AbortController();
+     isReady=false;started=false;state=initial;wall=0;clock=2000;lastReport=-1000;duration=durations[scene];
+-    launchCue=-1;restartAudioAt=-1;pending=[];stopAudio();stems.clear();tails.clear();
++    launchCue=-1;restartAudioAt=-1;pending=[];stopAudio();stems.clear();tails.clear();impacts=0;flightSeconds=0;
+     audio=sourceFor(track);
+-    if(track?.fullMix)for(const id of scene==="country-strike"?["mirv-air","mirv-split",track.arcadePieces?"ordinary-impact-b01":"mirv-drum"]:["hatch","launch","ordinary-impact-b01"]){
++    if(track?.fullMix&&!track.arcadePieces)for(const id of scene==="country-strike"?["mirv-air","mirv-split",track.arcadePieces?"ordinary-impact-b01":"mirv-drum"]:["hatch","launch","ordinary-impact-b01"]){
+       const node=sourceFor(catalog.find(item=>item.id===id));if(node)stems.set(id,node);
+     }
+     const runtime: LabRuntime = {
+@@ -125,7 +139,14 @@
+           void frontAudio.play().catch(()=>{});
+         }
+         if(track?.fullMix){
+-          if(scene==="country-strike"){
++          if(scene==="country-strike"&&track.arcadePieces){
++            if(kind==="audio-lab-country-launch"){
++              const length=Number(extra?.flightSeconds)||.55, delay=Math.min(.53,length*.146);
++              flightAt=clock+delay*1000;flightSeconds=length-delay;inFlight=true;american?.cue("hatch");
++            }
++            if(kind==="audio-lab-split"){inFlight=false;american?.flying(false);american?.cue("split");}
++            if(kind==="audio-lab-country-beat")american?.cue("impact",1,impacts++===0);
++          }else if(scene==="country-strike"){
+             if(kind==="audio-lab-country-launch")playStem("mirv-air",true);
+             if(kind==="audio-lab-split")playStem("mirv-split");
+             if(kind==="audio-lab-country-beat")playStem(track.arcadePieces?"ordinary-impact-b01":"mirv-drum");
+@@ -163,6 +184,7 @@
+       if(state==="playing"){clock+=Math.min(160,Math.max(0,now-wall));wall=now;}
+       const next=pending;pending=[];
+       for(const draw of next)draw(clock);
++      if(state==="playing"&&inFlight&&clock>=flightAt)american?.flying(true,false,flightSeconds);
+       if(state==="playing"&&restartAudioAt>0&&clock>=restartAudioAt){restartAudioAt=-1;if(track?.fullMix)playStem("launch");else emitSound();}
+       if(state==="playing"&&(clock-lastReport>=100)){lastReport=clock;duration=Math.max(duration,(clock-2000)/1000);report();}
+     }
+--- a/src/client/audio-lab-match.ts
++++ b/src/client/audio-lab-match.ts
+@@ -56,7 +56,9 @@
+           const events=[...replay.sim.fx.splice(0),...replay.advance()];
+           if(events.length)r.addFx(events);
+           if(!opened&&events.some(f=>f.k==="launch"&&f.silo)){
+-            opened=true;message("audio-lab-country-launch");
++            opened=true;
++            const carrier=replay.sim.units.find(u=>u.owner===1&&u.nk===N_MIRV&&!u.dead);
++            message("audio-lab-country-launch",{flightSeconds:carrier?Math.max(.15,(carrier.ticks-carrier.t)*.1):.55});
+           }
+           if (runtime?.arcadePieces && events.some(f=>f.k==="nuke" && f.arcadePiece)) {
+             const impacts=events.filter(f=>f.k==="nuke" && f.arcadePiece).length;

@@ -36,10 +36,10 @@
     },
     {
       "id": "scene-piece-validation",
-      "title": "MIRV · отдельные попадания",
+      "title": "Союз Америк",
       "category": "Сцены целиком",
       "scene": "country-strike",
-      "sceneTitle": "Карта меняется только после отдельных попаданий",
+      "sceneTitle": "Союз Америк",
       "fullMix": true,
       "arcadePieces": true,
       "description": "Та же механика, что в одиночном матче: игра меняет клетки только после отдельных попаданий."
