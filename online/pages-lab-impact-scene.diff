@@ -1665,3 +1665,317 @@ index a80efc7..d020dcd 100644
 +  }
 +  ctx.globalAlpha = opacity;
 +}
+--- a/src/client/gfx/sprites.ts
++++ b/src/client/gfx/sprites.ts
+@@ -15,6 +15,11 @@
+   return BUCKETS[BUCKETS.length - 1];
+ }
+ 
++/** Object artwork is authored at the reference zoom; its footprint is in map cells. */
++export function mapArtScale(cameraScale: number): number {
++  return cameraScale / 3;
++}
++
+ export function structureSize(kind: number): number {
+   // Keep the existing size at the usual match zoom (3), in CSS pixels.
+   const size = 25.5;
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -12,7 +12,7 @@
+ import type { Fx } from "../../core/types";
+ import { Blend, FX, Particles, glow } from "./particles";
+ import { TRADE_LENGTH, TRANSPORT_LENGTH, warshipLength, drawFrigate, drawMissile, drawTrade, drawTrain, drawTransport, drawWarship } from "./ships";
+-import { bucket, structureSize, structureSprite } from "./sprites";
++import { bucket, mapArtScale, structureSize, structureSprite } from "./sprites";
+ import { ownerBuildingBadge } from "./owner-building-icons";
+ import { t, t as tr } from "../i18n";
+ 
+@@ -405,10 +405,12 @@
+       if (k >= 1) continue;
+       keep.push(g);
+       const [sx, sy] = v.toScreen(g.x, g.y);
+-      if (sx < -60 || sy < -60 || sx > v.vw + 60 || sy > v.vh + 60) continue;
++      const art = mapArtScale(v.scale);
++      const margin = 30 * art;
++      if (sx < -margin || sy < -margin || sx > v.vw + margin || sy > v.vh + margin) continue;
+       ctx.save();
+       ctx.globalAlpha = 1 - k;
+-      const sc = g.loot ? 1 : 1 - 0.45 * k;
++      const sc = art * (g.loot ? 1 : 1 - 0.45 * k);
+       ctx.translate(sx, sy);
+       ctx.scale(sc, sc);
+       const tilt = g.loot ? 0 : k * 0.9 * (g.seed % 2 ? 1 : -1);
+@@ -831,12 +833,11 @@
+       }
+       if (s.kind === R.S_GRAVITY && (s.owner === this.me || !this.me) && s.gravityTarget !== undefined)
+         this.tacticalRing(ctx, v, s.gravityTarget, 4, "#e4b7ff", .9, "✦");
+-      const size = structureSize(s.kind);
++      const size = structureSize(s.kind) * mapArtScale(v.scale);
+       const px = bucket(size * dpr);
+       const wx = sim.map.x(s.tile) + 0.5;
+       const wy = sim.map.y(s.tile) + 0.5;
+-      const [x, y] = v.toScreen(wx, wy);
+-      const sx = Math.round(x*dpr)/dpr, sy = Math.round(y*dpr)/dpr;
++      const [sx, sy] = v.toScreen(wx, wy);
+       const margin = Math.max(60, size * 1.2);
+       if (sx < -margin || sy < -margin || sx > v.vw + margin || sy > v.vh + margin) continue;
+       const o = sim.owners[s.owner];
+@@ -1103,7 +1104,8 @@
+     const s = v.scale;
+     const t = this.t;
+     const P = this.parts;
+-    const dpr = ctx.getTransform?.()?.a ?? 1;
++    const art = mapArtScale(s);
++    const margin = Math.max(60, 33 * art);
+     for (const u of sim.units) {
+       if (u.dead) continue;
+       if (u.kind === R.U_NUKE) {
+@@ -1113,9 +1115,8 @@
+       const vs = this.vis.get(u.uid);
+       const wx = vs ? vs.px + (vs.cx - vs.px) * alpha : u.x;
+       const wy = vs ? vs.py + (vs.cy - vs.py) * alpha : u.y;
+-      const [x, y] = v.toScreen(wx, wy);
+-      const sx = Math.round(x*dpr)/dpr, sy = Math.round(y*dpr)/dpr;
+-      if (sx < -60 || sy < -60 || sx > v.vw + 60 || sy > v.vh + 60) {
++      const [sx, sy] = v.toScreen(wx, wy);
++      if (sx < -margin || sy < -margin || sx > v.vw + margin || sy > v.vh + margin) {
+         if (vs?.wakePath?.length) vs.wakePath.length = 0;
+         if (vs?.launchWake?.length) vs.launchWake.length = 0;
+         continue;
+@@ -1187,13 +1188,13 @@
+             path.shift();
+             vs.wakeAt = t;
+           }
+-          // Keep the visible wake short even when zooming into older samples.
++          // Keep its maximum length fixed in map cells.
+           let start = path.length - 1;
+           let length = 0;
+           while (start > 0) {
+             const [x, y] = path[start], [px, py] = path[start - 1];
+-            length += Math.hypot(x - px, y - py) * s;
+-            if (length > 46) break;
++            length += Math.hypot(x - px, y - py);
++            if (length > 46 / 3) break;
+             start--;
+           }
+           if (start >= 0 && start < path.length - 1) {
+@@ -1232,6 +1233,7 @@
+         ctx.save();
+         ctx.translate(sx, sy);
+         ctx.rotate(ang);
++        ctx.scale(art, art);
+         ctx.strokeStyle = "#dcecf1b5";
+         ctx.lineWidth = 1.4;
+         ctx.beginPath();
+@@ -1249,6 +1251,7 @@
+           ctx.save();
+           ctx.translate(sx, sy);
+           ctx.rotate(ang);
++          ctx.scale(art, art);
+           ctx.strokeStyle = "#ffd579";
+           ctx.lineWidth = 1.5;
+           const back = this.reduceMotion ? 12 : 10 + ((t * 14 + u.uid) % 9);
+@@ -1258,13 +1261,18 @@
+           ctx.stroke();
+           ctx.restore();
+         }
+-        drawTrade(ctx, sx, sy, ang, TRADE_LENGTH, color, t, u.uid);
++        ctx.save();
++        ctx.translate(sx, sy);
++        ctx.scale(art, art);
++        drawTrade(ctx, 0, 0, ang, TRADE_LENGTH, color, t, u.uid);
++        ctx.restore();
+       } else if (u.kind === R.U_TRANSPORT) {
+         const L = TRANSPORT_LENGTH;
+         if (sim.transportSpeed > 1 && mine) {
+           ctx.save();
+           ctx.translate(sx, sy);
+           ctx.rotate(ang);
++          ctx.scale(art, art);
+           ctx.strokeStyle = "#a7f4ff";
+           ctx.lineWidth = 1.6;
+           ctx.beginPath();
+@@ -1273,12 +1281,20 @@
+           ctx.stroke();
+           ctx.restore();
+         }
+-        drawTransport(ctx, sx, sy, ang, L, color, t, mine, u.uid);
+-        if (u.troops > 0) this.tag(ctx, sx, sy - L * 0.6, R.formatTroops(u.troops));
++        ctx.save();
++        ctx.translate(sx, sy);
++        ctx.scale(art, art);
++        drawTransport(ctx, 0, 0, ang, L, color, t, mine, u.uid);
++        ctx.restore();
++        if (u.troops > 0) this.tag(ctx, sx, sy - L * art * 0.6, R.formatTroops(u.troops));
+       } else if (u.kind === R.U_WARSHIP) {
+         const L = warshipLength(u.carrier);
+-        if (u.carrier) drawWarship(ctx, sx, sy, ang, L, color, t, vs?.aim ?? null, vs?.recoil ?? 0, mine, u.uid);
+-        else drawFrigate(ctx, sx, sy, ang, L, color, t, mine, u.uid);
++        ctx.save();
++        ctx.translate(sx, sy);
++        ctx.scale(art, art);
++        if (u.carrier) drawWarship(ctx, 0, 0, ang, L, color, t, vs?.aim ?? null, vs?.recoil ?? 0, mine, u.uid);
++        else drawFrigate(ctx, 0, 0, ang, L, color, t, mine, u.uid);
++        ctx.restore();
+         const hp = Math.max(0, Math.min(1, u.hp / R.warshipMaxHp(u.vet, u.carrier)));
+         // A heavily damaged hull can smoke; it has no floating badges, rank, or HP bars.
+         if (hp < 0.5 && Math.random() < 0.3) P.add(wx, wy, 0.3, -0.8, 1.6, 0.5, 0.6, FX.smoke(), Blend.Normal, 0.7, 0.2, 2);
+@@ -1303,7 +1319,7 @@
+           ctx.lineWidth = 2.5;
+           ctx.setLineDash([8, 6]);
+           ctx.beginPath();
+-          ctx.arc(0, 0, L * 0.62, 0, TAU);
++          ctx.arc(0, 0, L * art * 0.62, 0, TAU);
+           ctx.stroke();
+           ctx.restore();
+           ctx.setLineDash([]);
+@@ -1343,23 +1359,25 @@
+       if(path.length>24)path.shift();
+     }
+     if(!path.length)return;
+-    const stern:[number,number]=[x-Math.cos(angle)*TRANSPORT_LENGTH*.46,y-Math.sin(angle)*TRANSPORT_LENGTH*.46];
++    const art=mapArtScale(v.scale);
++    const hull=TRANSPORT_LENGTH*art, maxLength=58*art;
++    const stern:[number,number]=[x-Math.cos(angle)*hull*.46,y-Math.sin(angle)*hull*.46];
+     const points:[number,number][]=[stern];
+     let length=0;
+     for(let i=path.length-1;i>=0;i--){
+       const p=v.toScreen(path[i].x,path[i].y), prev=points.at(-1)!;
+       const d=Math.hypot(p[0]-prev[0],p[1]-prev[1]);
+       // Samples still under the sprite would draw in front of the stern.
+-      if(points.length===1 && (p[0]-x)*Math.cos(angle)+(p[1]-y)*Math.sin(angle)>-TRANSPORT_LENGTH*.46)continue;
++      if(points.length===1 && (p[0]-x)*Math.cos(angle)+(p[1]-y)*Math.sin(angle)>-hull*.46)continue;
+       if(d<.6)continue;
+-      const room=58-length;
+-      if(d>room){points.push([prev[0]+(p[0]-prev[0])*room/d,prev[1]+(p[1]-prev[1])*room/d]);length=58;break;}
++      const room=maxLength-length;
++      if(d>room){points.push([prev[0]+(p[0]-prev[0])*room/d,prev[1]+(p[1]-prev[1])*room/d]);length=maxLength;break;}
+       points.push(p);length+=d;
+     }
+-    if(moving && length<10) {
++    if(moving && length<10*art) {
+       // A short foam mark starts at the stern even before there are enough historical samples.
+       points.length=1;
+-      points.push([stern[0]-Math.cos(angle)*13,stern[1]-Math.sin(angle)*13]);
++      points.push([stern[0]-Math.cos(angle)*13*art,stern[1]-Math.sin(angle)*13*art]);
+     }
+     if(points.length<2)return;
+     const tail=points.at(-1)!;
+@@ -1370,8 +1388,8 @@
+     shade.addColorStop(0,"#0a1d37bb");shade.addColorStop(1,"#0a1d3700");
+     ctx.save();ctx.globalAlpha*=fades;ctx.lineCap="round";ctx.lineJoin="round";
+     ctx.beginPath();ctx.moveTo(...stern);for(const p of points.slice(1))ctx.lineTo(...p);
+-    ctx.strokeStyle=shade;ctx.lineWidth=3.5;ctx.stroke();
+-    ctx.strokeStyle=bright;ctx.lineWidth=1.85;ctx.stroke();
++    ctx.strokeStyle=shade;ctx.lineWidth=3.5*art;ctx.stroke();
++    ctx.strokeStyle=bright;ctx.lineWidth=1.85*art;ctx.stroke();
+     if(finish)finishTrail(ctx,points.slice().reverse(),finish,this.reduceMotion?0:t,1.35,true);
+     ctx.restore();
+   }
+@@ -2157,11 +2175,12 @@
+     for (const o of sim.owners) {
+       if (!o.alive || o.spawnTile < 0 || o.kind === R.KIND_TRIBE || sim.owner[o.spawnTile] !== o.id) continue;
+       const [sx, sy] = v.toScreen(sim.map.x(o.spawnTile) + 0.5, sim.map.y(o.spawnTile) + 0.5);
+-      if (sx < -20 || sy < -20 || sx > v.vw + 20 || sy > v.vh + 20) continue;
+-      const u = 6.6; // constant on-screen crown, not part of the structure sprite
++      const art = mapArtScale(v.scale);
++      const u = 6.6 * art;
++      if (sx < -u || sy < -u || sx > v.vw + u || sy > v.vh + u) continue;
+       ctx.fillStyle = o.id === this.me ? "#ffcc00" : "#f2f4f7";
+       ctx.strokeStyle = "rgba(0,0,0,0.6)";
+-      ctx.lineWidth = 1.2;
++      ctx.lineWidth = 1.2 * art;
+       ctx.beginPath();
+       ctx.moveTo(sx - u, sy + u * 0.5);
+       ctx.lineTo(sx - u, sy - u * 0.4);
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -1,6 +1,7 @@
+ import { pairedSinkDelays } from "./naval-tracer";
+ import { uiCanvasFont } from "./typography";
+ import { CountryBurstPresentation, type CountryTrail } from "./country-burst-presentation";
++import { mapArtScale } from "./gfx/sprites";
+ import { paintWorldTerrain } from "./world-terrain-paint";
+ import { paintWorldRelief, worldReliefOverview } from "./world-relief-atlas";
+ import { drawCampaignRivers, type CampaignVictoryMap } from "./campaign-victory-map";
+@@ -680,28 +681,18 @@
+     if(!owner||!this.captureRewards.length)return;
+     this.captureRewards=this.captureRewards.filter(r=>now-r.at<2800);
+     const clamp=(v: number,min: number,max: number)=>Math.max(min,Math.min(max,v));
+-    // The trophy, its stroke and the reward text are one fixed-size HUD sprite.
+-    // Only the world anchor is reprojected. A single opacity envelope avoids
+-    // the flag and number appearing to change size independently on zoom.
+-    const size=.60;
+-    const px=(v: number)=>Math.round(v*this.dpr)/this.dpr;
+-    const bottom=this.vh-this.bottomOcclusion;
+-    const header=this.canvas.closest(".game")?.querySelector<HTMLElement>(".match-header");
+-    const headerBottom=(header?.getBoundingClientRect().bottom ?? 0)-this.canvas.getBoundingClientRect().top;
++    // The whole reward mark, including its pole and amount, occupies the same map cells.
++    const size=.60*mapArtScale(this.scale);
+     const tone=(k: number,w=0)=>`rgb(${owner.color.map(c=>Math.round(Math.min(255,c*k+w))).join(",")})`;
+     for(const r of this.captureRewards){
+-      const pos=this.toScreen(this.sim.map.x(r.tile)+.5,this.sim.map.y(r.tile)+.5);
+-      if(pos[0]<-26||pos[0]>this.vw+26||pos[1]<-62||pos[1]>this.vh+62)continue;
++      const [x,y]=this.toScreen(this.sim.map.x(r.tile)+.5,this.sim.map.y(r.tile)+.5);
++      if(x<-180*size||x>this.vw+180*size||y<-48*size||y>this.vh+100*size)continue;
+       ctx.save();
+-      ctx.font=uiCanvasFont(`900 ${40*size}px`);
+-      const inset=Math.max(29,Math.ceil(ctx.measureText(r.amount).width/2+6));
+-      const anchorX=px(clamp(pos[0],inset,this.vw-inset));
+-      const anchorY=px(clamp(pos[1],headerBottom+61,bottom-27));
+       const age=Math.max(0,now-r.at);
+       const fade=clamp((age-1820)/960,0,1);
+       const opacity=clamp(age/90,0,1)*(1-fade*fade*(3-2*fade));
+       ctx.globalAlpha*=opacity;
+-      ctx.translate(anchorX,anchorY);ctx.scale(size,size);
++      ctx.translate(x,y);ctx.scale(size,size);
+       {
+         ctx.strokeStyle="#211a19";ctx.lineWidth=6;ctx.lineJoin="miter";ctx.miterLimit=3;
+         ctx.beginPath();ctx.moveTo(-16,-78);ctx.lineTo(10,-78);ctx.lineTo(27,-76);
+@@ -1058,8 +1049,8 @@
+     }
+     w.drawShields(ctx, view);
+     w.drawBuildRefraction(ctx, view, now);
+-    // Gameplay sprites use the same CSS-pixel transform at every camera zoom.
+-    // Zoom is applied only by toScreen() to each sprite's anchor.
++    // Anchors are projected to the viewport here. World art also receives the
++    // camera scale so each model keeps its original footprint in map cells.
+     ctx.save();
+     ctx.setTransform(dpr, 0, 0, dpr, dpr * shx, dpr * shy);
+     w.drawStructures(ctx, view, dpr, now);
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -34,7 +34,8 @@
+ import { avatarArt, profileAppearance } from "./profile-appearance";
+ import { battleDockParts, battleSlot, BUILDS, NUKES } from "./battle-dock";
+ import { adjacentAttackRatio } from "./attack-ratio";
+-import { structureSize } from "./gfx/sprites";
++import { mapArtScale, structureSize } from "./gfx/sprites";
++import { warshipLength } from "./gfx/ships";
+ import { campaignName, campaignStarGoals, goalStar } from "./campaign-screen";
+ import { CampaignStageTransition, type CampaignStageDeparture } from "./campaign-stage-transition";
+ import { MatchTests } from "./match-tests";
+@@ -1922,7 +1923,7 @@
+       if (s.dead) continue;
+       const [x, y] = this.r.toScreen(this.s.sim.map.x(s.tile) + 0.5, this.s.sim.map.y(s.tile) + 0.5);
+       const d = (x - sx) ** 2 + (y - sy) ** 2;
+-      if (d < bd && d < (structureSize(s.kind) * .65) ** 2) {
++      if (d < bd && d < Math.max(8, structureSize(s.kind) * mapArtScale(this.r.scale) * .65) ** 2) {
+         bd = d;
+         best = s;
+       }
+@@ -2016,12 +2017,12 @@
+ 
+   private unitNear(sx: number, sy: number): { uid: number } | null {
+     let best: { uid: number } | null = null;
+-    let bd = 22 * 22;
++    let bd = Infinity;
+     for (const u of this.s.sim.units) {
+       if (u.dead || u.kind !== R.U_WARSHIP || u.owner !== this.s.me) continue;
+       const [x, y] = this.r.toScreen(u.x, u.y);
+       const d = (x - sx) ** 2 + (y - sy) ** 2;
+-      if (d < bd) {
++      if (d < bd && d < Math.max(9, warshipLength(u.carrier) * mapArtScale(this.r.scale) * .83) ** 2) {
+         bd = d;
+         best = u;
+       }
