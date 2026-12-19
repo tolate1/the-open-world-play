@@ -6705,7 +6705,7 @@ index a80efc7..d020dcd 100644
  } else if (labScene === "capture" || labScene === "country" || labScene === "country-strike" || labScene === "shot" || labScene === "launch" || labScene === "boat" || labScene === "impact") {
 --- /dev/null
 +++ b/src/client/studio-ui-examples.ts
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,231 @@
 +import { h, icon } from "./ui";
 +import { crateModel } from "./crate-model";
 +
@@ -6743,6 +6743,10 @@ index a80efc7..d020dcd 100644
 +.studio-ui-example .studio-strip>span{display:grid;place-items:center;height:60px;border-radius:10px;background:#292c34;border:1px solid #ffffff25}
 +.studio-ui-example .studio-strip>span[data-selected]{background:#424337;border-color:#adac78}
 +.studio-ui-example .studio-strip .icon{width:25px;height:25px}
++.studio-ui-example .studio-fixture .studio-row button{opacity:1;color:#f5f5f7!important;background:#292b31!important}
++.studio-ui-example .studio-fixture .studio-row button.primary,.studio-ui-example .studio-fixture .studio-row button[aria-pressed=true]{color:#111318!important;background:#f0f0f2!important}
++.studio-ui-example .studio-fixture .studio-row button.studio-preview-hover,.studio-ui-example .studio-fixture .studio-row button[data-preview-active=true]:not(.primary){background:#3a3e48!important;color:#f5f5f7!important}
++
 +@media (max-width:360px){.studio-ui-example{padding:16px 8px}.studio-ui-example .studio-fixture{padding:14px}}
 +`;
 +
