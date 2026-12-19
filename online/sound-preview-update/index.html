@@ -199,7 +199,7 @@ async function play(item,reveal=false){
   target.searchParams.set('audio-lab',item.group);
   target.searchParams.set('tempo',$('input[name=tempo]:checked').value);
   target.searchParams.set('run',String(request));
-  target.searchParams.set('lab-v','11');
+  target.searchParams.set('lab-v','12');
   if(item.group==='impact'){
    target.searchParams.set('distance',selectedDistance());
    target.searchParams.set('impact-view',$('input[name=impact-view]:checked')?.value||'scene');
@@ -273,7 +273,7 @@ function render(){
   const section=make('section');section.id=g;section.append(make('h2',title));
   if(g==='country')section.append(make('p','F01–F20. «Слушать» играет только финальный звук. «Сцена» играет обычные попы продвижения, а затем выбранный финальный звук вместе с флагом и наградой.'));
   if(g==='impact'){
-   section.append(make('p','Выбери дистанцию, затем нажми «Сцена». У В01 гул начинается во время полёта: чем ближе, тем короче подводка. Камера реагирует на бас; мягкий удар совпадает со вспышкой. Без MIRV.'));
+   section.append(make('p','Выбери дистанцию, затем нажми «Сцена». У В01 гул начинается во время полёта: чем ближе, тем короче подводка. Камера реагирует на бас при попадании. В сцене восстановлен классический взрыв игры. Без MIRV.'));
    const field=make('fieldset');field.className='distance';
    field.append(make('legend','Дистанция запуска'));
    const options=make('div');options.className='opts';
