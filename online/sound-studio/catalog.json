@@ -46,12 +46,14 @@
     {
       "id": "scene-piece-validation",
       "title": "Союз Америк",
+      "archiveClip": true,
+      "sceneHint": "Оригинальный тест · запись со звуком",
       "category": "Сцены целиком",
       "scene": "country-strike",
       "sceneTitle": "Союз Америк",
       "fullMix": true,
       "arcadePieces": true,
-      "description": "Та же механика, что в одиночном матче: игра меняет клетки только после отдельных попаданий."
+      "description": "Оригинальная запись с тестового сайта, без пересборки в движке игры."
     },
     {
       "id": "tap",

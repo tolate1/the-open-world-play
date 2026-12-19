@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Союз Америк · оригинальный тест</title>
+<style>
+html,body{width:100%;height:100%;margin:0;background:#101116;color:#f1f1f5;font:15px system-ui}
+main{width:100%;height:100%;display:grid;place-items:center}
+video{display:block;width:100%;height:100%;object-fit:contain}
+</style>
+<main><video id="replay" preload="auto" playsinline poster="./americas-original.jpg" src="./americas-original.mp4" aria-label="Оригинальная запись сцены «Союз Америк»"></video></main>
+<script>
+"use strict";
+const video=document.querySelector("#replay");
+const embedded=window.parent!==window;
+video.controls=!embedded;
+let state="ready";
+const send=(next=state)=>{
+ state=next;
+ if(embedded)window.parent.postMessage({
+  type:"tow-studio-scene-state",id:"country-strike",track:"scene-piece-validation",state,
+  elapsed:video.currentTime,duration:Number.isFinite(video.duration)?video.duration:null,
+ },location.origin);
+};
+video.addEventListener("loadedmetadata",()=>send("ready"));
+video.addEventListener("playing",()=>send("playing"));
+video.addEventListener("pause",()=>{if(!video.ended&&state!=="stopped")send("paused");});
+video.addEventListener("ended",()=>send("ended"));
+video.addEventListener("seeked",()=>send());
+video.addEventListener("timeupdate",()=>send());
+video.addEventListener("error",()=>send("error"));
+addEventListener("message",async event=>{
+ if(!embedded||event.source!==window.parent||event.origin!==location.origin)return;
+ const d=event.data;
+ if(d?.type!=="tow-studio-scene"||d.id!=="country-strike"||d.track!=="scene-piece-validation")return;
+ if(d.action==="stop"){state="stopped";video.pause();video.currentTime=0;send();return;}
+ if(d.action==="pause"){video.pause();return;}
+ if(d.action==="seek"&&Number.isFinite(d.time)&&Number.isFinite(video.duration)){
+  if(state==="ended"&&d.time<video.duration)state=video.paused?"paused":"playing";
+  video.currentTime=Math.max(0,Math.min(video.duration,d.time));return;
+ }
+ if(d.action==="play"){
+  if(video.ended)video.currentTime=0;
+  try {await video.play();}
+  catch(e){if(e.name==="NotAllowedError"){video.controls=true;send("paused");}
+    else if(e.name!=="AbortError")send("error");}
+ }
+});
+if(video.readyState>=1)send("ready");
+</script>
+</html>
