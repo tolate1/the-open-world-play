@@ -72,6 +72,7 @@ GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-s
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-lab-impact-scene.diff"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-studio-playback.diff"
 GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-studio-loading-atlas.diff"
+GIT_CEILING_DIRECTORIES="$(dirname "$target")" git -C "$target" apply --ignore-space-change "$root/online/pages-mirv-reference-vfx.diff"
 cp -a "$root/online/sound-preview-update/." "$target/public/sound-preview/"
 
 if [[ -d "$root/online/sound-studio" ]]; then

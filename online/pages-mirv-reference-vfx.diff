@@ -1,0 +1,349 @@
+--- a/src/client/gfx/mirv-vfx.ts
++++ b/src/client/gfx/mirv-vfx.ts
+@@ -41,6 +41,25 @@
+  carrier??=asset('carrier-roll.webp');
+  dart??=asset('dart-a.png');
+ }
++// Phase-two reference paint from the archived "Союз Америк" site. Everything
++// here is in logical screen pixels and cannot affect the game simulation.
++export function referenceImpactScale(nearestVisiblePx:number):number {
++ return Math.max(.42,Math.min(1,nearestVisiblePx/92));
++}
++export function referenceImpact(ctx:CanvasRenderingContext2D,x:number,y:number,age:number,seed:number,quiet:boolean,scale:number):void {
++ if(age<0||age>=1.55)return;
++ ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
++ if(!quiet&&age>=.08&&age<1.27){
++  const progress=(age-.08)/1.19;
++  const radius=6+36*(1-(1-progress)**2.1);
++  ctx.strokeStyle=`rgba(255,235,203,${(1-progress)**1.45*.66})`;
++  ctx.lineWidth=1.3;
++  ctx.beginPath();ctx.ellipse(0,0,radius,radius*.87,0,0,tau);ctx.stroke();
++ }
++ impact(ctx,0,0,age,seed,quiet);
++ ctx.restore();
++}
++
+ export function impact(ctx: CanvasRenderingContext2D,x:number,y:number,age:number,seed:number,quiet:boolean){
+  if(age<0||age>=1.55)return;
+  ctx.save();ctx.translate(x,y);
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1,6 +1,6 @@
+ import { FactoryRoads } from "./factory-roads";
+ import { navalTracerMs } from "../naval-tracer";
+-import { carrierSprite, historicalImpactTrim, impact, leadingSprite, ownerInk, prepareMirvArt, refraction, separation, trail as mirvTrail } from "./mirv-vfx";
++import { carrierSprite, historicalImpactTrim, impact, leadingSprite, ownerInk, prepareMirvArt, referenceImpact, referenceImpactScale, refraction, separation, trail as mirvTrail } from "./mirv-vfx";
+ import { uiCanvasFont } from "../typography";
+ import type { CountryTrail } from "../country-burst-presentation";
+ // Everything that moves on the map: smooth unit interpolation, structures with live parts, ships,
+@@ -34,7 +34,7 @@
+ }
+ 
+ interface Burst {
+-  kind: "tesla" | "meteor" | "finish" | "nuke" | "interceptor" | "shock" | "flashring" | "split" | "country-burst" | "tracer" | "naval-tracer" | "naval-splash" | "beam" | "orbital_beam" | "dome_break" | "signal" | "loss" | "gain" | "eruption" | "rift";
++  kind: "tesla" | "meteor" | "finish" | "nuke" | "interceptor" | "shock" | "flashring" | "split" | "country-burst" | "reference-burst" | "tracer" | "naval-tracer" | "naval-splash" | "beam" | "orbital_beam" | "dome_break" | "signal" | "loss" | "gain" | "eruption" | "rift";
+   x: number;
+   y: number;
+   r: number;
+@@ -233,7 +233,11 @@
+       case "nuke": {
+         const x = sim.map.x(f.tile) + 0.5;
+         const y = sim.map.y(f.tile) + 0.5;
+-        if(f.arcadePiece)this.rememberCountryCrater(x,y,f.owner??0);
++        if(f.arcadePiece){
++          this.rememberCountryCrater(x,y,f.owner??0);
++          this.bursts.push({kind:"reference-burst",x,y,r:0,t0:now,dur:1550});
++          break;
++        }
+         const slot = f.nk === R.N_ATOM ? "atom" : f.nk === R.N_HYDROGEN ? "hydrogen" : f.nk === R.N_WARHEAD ? "mirv" : undefined;
+         const finish = !slot || f.owner === undefined ? undefined : finishFor(slot, sim.owners[f.owner].loadout?.[slot]);
+         if (finish) {
+@@ -244,7 +248,7 @@
+         this.bursts.push({ kind: "nuke", x, y, r: f.r, t0: now, dur: big ? 2600 : 1100 });
+         this.bursts.push({ kind: "shock", x, y, r: f.r * (big ? 1.7 : 1.3), t0: now, dur: big ? 1300 : 700 });
+         if (big) {
+-          if(!f.arcadePiece)this.flash = Math.min(1, this.flash + (f.r >= 80 ? 0.9 : 0.6));
++          this.flash = Math.min(1, this.flash + (f.r >= 80 ? 0.9 : 0.6));
+           if (f.nk !== R.N_ATOM && f.nk !== R.N_HYDROGEN) this.shake = Math.min(1, this.shake + (f.r >= 80 ? 1 : 0.7));
+         }
+         const n = big ? 70 : 10;
+@@ -1416,16 +1420,16 @@
+     const ang = Math.atan2(u.ay[hi] - u.ay[lo], u.ax[hi] - u.ax[lo]);
+     const warhead = u.nk === R.N_WARHEAD || u.nk === R.N_FIVE_CHARGE;
+     const finish = u.nk === R.N_METEOR ? undefined : finishFor("trail", this.sim.owners[u.owner].loadout?.trail);
+-    if (finish) {
++    if (!u.arcadePiece && finish) {
+       const points: [number, number][] = [];
+       for (let i = Math.max(0, lo - 23); i <= lo; i++) points.push(v.toScreen(u.ax[i], u.ay[i]));
+       points.push(v.toScreen(wx, wy));
+       finishTrail(ctx, points, finish, this.reduceMotion ? 0 : this.t, warhead ? 1.5 : 2.6);
+-    } else if (Math.random() < (warhead ? 0.25 : 0.9)) this.parts.add(wx - Math.cos(ang), wy - Math.sin(ang), (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6, warhead ? 0.6 : 2.4, warhead ? 0.3 : 0.9, warhead ? 0.4 : 1.6, FX.smokeLight(), Blend.Normal, warhead ? 0.4 : 0.6, 0.2, 2);
++    } else if (!u.arcadePiece && Math.random() < (warhead ? 0.25 : 0.9)) this.parts.add(wx - Math.cos(ang), wy - Math.sin(ang), (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6, warhead ? 0.6 : 2.4, warhead ? 0.3 : 0.9, warhead ? 0.4 : 1.6, FX.smokeLight(), Blend.Normal, warhead ? 0.4 : 0.6, 0.2, 2);
+     const [sx, sy] = v.toScreen(wx, wy);
+     const color = this.sim.owners[u.owner].color;
+     // ground shadow under the arc (altitude = distance from the straight line)
+-    if (!warhead) {
++    if (!warhead && !u.arcadePiece) {
+       const tx = this.sim.map.x(u.target) + 0.5;
+       const ty = this.sim.map.y(u.target) + 0.5;
+       const ox = this.sim.map.x(u.srcTile) + 0.5;
+@@ -1559,11 +1563,13 @@
+       return;
+     }
+     const L = u.nk === R.N_FIVE_CHARGE ? 18 : warhead ? 9 : 27 * (u.nk === R.N_FIVE ? 1.7 : u.nk === R.N_MEGA || u.nk === R.N_HYDROGEN || u.nk === R.N_MIRV ? 1.25 : 1);
+-    ctx.save();
+-    ctx.globalCompositeOperation = "lighter";
+-    ctx.globalAlpha = 0.7;
+-    ctx.drawImage(FX.fire(), sx - Math.cos(ang) * L * 0.6 - L * 0.6, sy - Math.sin(ang) * L * 0.6 - L * 0.6, L * 1.2, L * 1.2);
+-    ctx.restore();
++    if(!u.arcadePiece){
++      ctx.save();
++      ctx.globalCompositeOperation = "lighter";
++      ctx.globalAlpha = 0.7;
++      ctx.drawImage(FX.fire(), sx - Math.cos(ang) * L * 0.6 - L * 0.6, sy - Math.sin(ang) * L * 0.6 - L * 0.6, L * 1.2, L * 1.2);
++      ctx.restore();
++    }
+     if (u.arcadePiece) {
+       const ink=ownerInk(color);
+       if(!this.reduceMotion && lo>0) {
+@@ -1827,6 +1833,7 @@
+       ctx.stroke();
+       ctx.restore();
+     }
++    const referenceBursts=this.bursts.filter(b=>b.kind==="reference-burst"&&now>=b.t0&&now-b.t0<b.dur);
+     const keep: Burst[] = [];
+     for (const b of this.bursts) {
+       const age = now - b.t0;
+@@ -2105,6 +2112,11 @@
+           }
+         }
+         separation(ctx,sx,sy,seconds,angle,b.ink??this.mirvInk,this.reduceMotion);
++      } else if (b.kind === "reference-burst") {
++        keep.push(b);
++        const nearest=referenceBursts.reduce((distance,other)=>other===b?distance:
++          Math.min(distance,Math.hypot(b.x-other.x,b.y-other.y)*v.scale),Infinity);
++        referenceImpact(ctx,sx,sy,age/1000,(Math.floor(b.x)*13+Math.floor(b.y)*17)%83,this.reduceMotion,referenceImpactScale(nearest));
+       } else if (b.kind === "country-burst") {
+         keep.push(b);
+         const seed=Math.abs(b.x*.32+b.y*.21);
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -116,7 +116,7 @@
+   hoverTile = -1;
+   landContactTile = -1;
+   ghost: { kind: string; tile: number; ok: boolean; range: number } | null = null;
+-  incomingStrikes: { tile: number; radius: number; seconds: number }[] = [];
++  incomingStrikes: { tile: number; radius: number; seconds: number; marker?: boolean }[] = [];
+   showHostileSam = false;
+   nukeAim: { tile: number; r: number; tiles?: number[]; smallR?: number } | null = null;
+   selectedUnit = 0;
+@@ -1194,8 +1194,8 @@
+       ctx.restore();
+     }
+     const marked = new Set<number>();
+-    for (const { tile, radius, seconds } of this.incomingStrikes) {
+-      if (marked.has(tile)) continue;
++    for (const { tile, radius, seconds, marker } of this.incomingStrikes) {
++      if (marker===false || marked.has(tile)) continue;
+       marked.add(tile);
+       const x = this.sim.map.x(tile) + .5, y = this.sim.map.y(tile) + .5;
+       ctx.save();
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -22,7 +22,7 @@
+ import { closingConfirmation, haptic } from "./tg";
+ import { h, icon, modal, toast } from "./ui";
+ import { showHelp } from "./help";
+-import { americasFlight, americasSound, artilleryGain, sfx, stopAmericasAudio, stopCountryImpactSounds, syncMirvFlight, tectonicRumble } from "./sound";
++import { americasFlight, americasSound, artilleryGain, sfx, stopAmericasAudio, stopCountryImpactSounds, tectonicRumble } from "./sound";
+ import { CaptureCadence } from "./capture-cadence";
+ import { arsenalCode, arsenalDockOrder, arsenalKeyLabel, arsenalKeySettings } from "./arsenal-keys";
+ import { soundSettings } from "./sound-settings";
+@@ -287,7 +287,6 @@
+     cancelAnimationFrame(this.raf);
+     this.r.disposeCountryPresentation();
+     stopCountryImpactSounds();
+-    syncMirvFlight(false);
+     stopAmericasAudio();
+     for (const id of this.launchSounds) clearTimeout(id);
+     this.launchSounds.clear();
+@@ -329,7 +328,7 @@
+     const carrier = sim.units.find(u=>!u.dead && u.kind===R.U_NUKE && u.nk===R.N_MIRV && u.owner===this.s.me);
+     const ownCarrier=!!carrier;
+     if(this.ownMirvCarrier&&!ownCarrier&&sim.fx.some(f=>f.k==="split")){
+-      this.ownMirvTail=true;this.mirvImpactBeats=0;
++      this.mirvImpactBeats=0;
+     }
+     this.ownMirvCarrier=ownCarrier;
+     const capital = sim.owners[this.s.me];
+@@ -367,13 +366,11 @@
+       this.r.frame(true, false, this.s.paused);
+       if (this.r.takeCountryImpact() && !document.hidden) sfx("mirv-drum", this.mirvImpactBeats++ === 0 ? .92 : .77);
+     }
+-    if(this.ownMirvTail&&!this.r.countryPresentationPending()&&!sim.hasArcadePieces(this.s.me))this.ownMirvTail=false;
+     if(sim.cfg.arcadePieceEventsV1){
+       const length=(carrier?.ticks??0)*this.r.world.tickMs/1000, delay=Math.min(.53,length*.146);
+       americasFlight(!!carrier&&!this.s.paused&&sim.phase==="playing"&&carrier.t*this.r.world.tickMs/1000>=delay,
+         this.s.paused,Math.max(0,length-delay));
+-    }else syncMirvFlight(!this.s.paused&&sim.phase==="playing"&&(ownCarrier||this.ownMirvTail),
+-      sim.phase==="playing"&&this.s.paused&&(ownCarrier||this.ownMirvTail));
++    }
+     if (prevPhase === "spawn" && sim.phase === "playing") {
+       this.updateHud();
+       this.warBegins();
+@@ -502,7 +499,6 @@
+   }
+ 
+   private ownMirvCarrier=false;
+-  private ownMirvTail=false;
+   private mirvImpactBeats=0;
+   private readonly launchSounds = new Set<number>();
+   private lastDraw = 0;
+@@ -1473,7 +1469,7 @@
+     }
+     this.incomingStrikeIds = ids;
+     this.r.incomingStrikes = threats.map(u => ({
+-      tile: u.target, radius: R.NUKE_OUTER[u.nk] || 0, seconds: Math.max(0, Math.ceil((u.ticks - u.t) / R.TICK_RATE)),
++      tile: u.target, radius: R.NUKE_OUTER[u.nk] || 0, marker: !u.arcadePiece, seconds: Math.max(0, Math.ceil((u.ticks - u.t) / R.TICK_RATE)),
+     }));
+     const nk = threats[0];
+     if (nk) {
+--- a/src/client/sound.ts
++++ b/src/client/sound.ts
+@@ -26,7 +26,6 @@
+   | "naval-sink"
+   | "mirv-drum"
+   | "mirv-split"
+-  | "mirv-air"
+   | "start"
+   | "capture-seal"
+   | "capture-f24"
+@@ -71,7 +70,6 @@
+   "naval-sink": [0.28, 0, 180, 2],
+   "mirv-drum": [0.44, 0, 0, 32],
+   "mirv-split": [0.66, 0, 90, 4],
+-  "mirv-air": [0.64, 0, 0, 1],
+   start: [0.58, 0, 1000, 1],
+   "capture-seal": [0.340, 0, 1200, 1],
+   "capture-f24": [0.75, 0, 95, 2],
+@@ -139,7 +137,7 @@
+ const effectGroup: Partial<Record<Sfx, EffectChannel>> = {
+   cannon: "shots", "warship-order":"shots", "artillery-dry": "shots", hatch: "shots", intercept: "shots", launch: "shots",
+   "naval-deploy":"shots", "ordinary-impact-b01":"explosions",
+-  boom: "explosions", warhead: "explosions", sink: "explosions", "naval-sink": "explosions", "mirv-drum": "explosions", "mirv-split": "explosions", "mirv-air": "shots",
++  boom: "explosions", warhead: "explosions", sink: "explosions", "naval-sink": "explosions", "mirv-drum": "explosions", "mirv-split": "explosions",
+   grab: "interface", "capture-seal": "capture", "capture-f24": "capture", "capture-f25": "capture", "capture-04b": "capture",
+ };
+ const volumes: Record<SoundChannel, { value: number; previous: number; key: string }> = {
+@@ -269,7 +267,7 @@
+     const lossless: Sfx[] = ["capture-04b", "capture-seal", "hover-pop", "artillery-dry", "victory", "siren"];
+     const file = releasedCues[name];
+     const path = name === "capture-f24" || name === "capture-f25" ? `sound-preview/cues/country-${name.slice(-2)}.ogg`
+-      : name === "mirv-air" ? "sound-preview/cues/mirv-air-v12.ogg" : name === "mirv-split" ? "sound-preview/cues/mirv-split-v12.mp3" : name === "naval-deploy" ? "sound-preview/cues/12.wav" : name === "ordinary-impact-b01" ? "sound-preview/cues/impact-b01-soft.ogg" : file ? RELEASE_AUDIO + file : `sfx/${name}.${lossless.includes(name) ? "wav" : "mp3"}`;
++      : name === "mirv-split" ? "sound-preview/cues/mirv-split-v12.mp3" : name === "naval-deploy" ? "sound-preview/cues/12.wav" : name === "ordinary-impact-b01" ? "sound-preview/cues/impact-b01-soft.ogg" : file ? RELEASE_AUDIO + file : `sfx/${name}.${lossless.includes(name) ? "wav" : "mp3"}`;
+     buffers.set(name,await decodeAudio(a,path));
+   } catch {
+     /* missing file: stay silent */
+@@ -416,43 +414,6 @@
+ export function stopAmericasAudio(){americaMixer?.silence();}
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)americaMixer?.silence(true);});
+ 
+-let mirvFlight: {source:AudioBufferSourceNode; level:GainNode; started:number} | undefined;
+-let mirvOffset=0;
+-export function syncMirvFlight(playing:boolean, keepPosition=false):void {
+-  const ratio = playing && !document.hidden && volumes.effects.value ? volumes.shots.value/100 : 0;
+-  if (!ratio) {
+-    const preserve=keepPosition || (playing && document.hidden);
+-    if(mirvFlight && ctx){
+-      const {source,level,started}=mirvFlight;mirvFlight=undefined;
+-      if(preserve)mirvOffset+=Math.max(0,ctx.currentTime-started);
+-      const now=ctx.currentTime;
+-      level.gain.setTargetAtTime(0,now,preserve ? .014 : .071);
+-      try { source.stop(now+(preserve ? .055 : .29)); } catch { /* already stopped */ }
+-    }
+-    if(!preserve)mirvOffset=0;
+-    return;
+-  }
+-  if(mirvFlight && ctx){mirvFlight.level.gain.setTargetAtTime(.64*ratio,ctx.currentTime,.045);return;}
+-  if(!master || !ctx || ctx.state!=="running")return;
+-  const buf=buffers.get("mirv-air");
+-  if(!buf){void load("mirv-air");return;}
+-  const source=ctx.createBufferSource(), level=ctx.createGain(), now=ctx.currentTime;
+-  source.buffer=buf;
+-  // The archival air bed is separate from the launch clip, including past the split.
+-  source.loop=true;source.loopStart=.20;source.loopEnd=Math.max(.22,buf.duration-.32);
+-  if(mirvOffset>source.loopEnd)mirvOffset=source.loopStart+(mirvOffset-source.loopStart)%(source.loopEnd-source.loopStart);
+-  level.gain.setValueAtTime(0,now);level.gain.setTargetAtTime(.64*ratio,now,.047);
+-  source.connect(level).connect(master);
+-  mirvFlight={source,level,started:now};
+-  source.onended=()=>{
+-    source.disconnect();level.disconnect();
+-    if(mirvFlight?.source===source)mirvFlight=undefined;
+-  };
+-  source.start(now,mirvOffset);
+-}
+-
+-document.addEventListener("visibilitychange",()=>{ if(document.hidden)syncMirvFlight(false,true); });
+-
+ let tectonicTone: { nodes: OscillatorNode[]; gain: GainNode; volume: number } | undefined;
+ 
+ export function tectonicRumble(active: boolean): void {
+--- a/src/client/sound-studio-scene.ts
++++ b/src/client/sound-studio-scene.ts
+@@ -63,7 +63,6 @@
+     const url = new URL(item.src, new URL(import.meta.env.BASE_URL + "sound-studio/",location.origin));
+     if(url.origin!==location.origin || !url.pathname.startsWith(import.meta.env.BASE_URL))return undefined;
+     const node=new Audio(url.href);node.preload="auto";node.volume=Math.min(1,Math.max(0,item.gain??.82));
+-    node.loop=item.id==="mirv-air";
+     return node;
+   };
+   const tails=new Set<HTMLAudioElement>();
+@@ -95,7 +94,7 @@
+   };
+   const emitSound = () => {
+     if (!audio) return;
+-    if (scene !== "country-strike" || track?.id !== "mirv-air") audio.currentTime = 0;
++    audio.currentTime = 0;
+     audio.play().catch(() => {
+       if (root.querySelector("[data-sound-retry]")) return;
+       const button = document.createElement("button");
+@@ -137,7 +136,7 @@
+     isReady=false;started=false;drewIdle=false;state=initial;wall=0;clock=2000;lastReport=-1000;duration=durations[scene];
+     restartAudioAt=-1;pending=[];stopAudio();stems.clear();tails.clear();impacts=0;flightSeconds=0;
+     audio=sourceFor(track);
+-    if(track?.fullMix&&!track.arcadePieces)for(const id of scene==="country-strike"?["mirv-air","mirv-split",track.arcadePieces?"ordinary-impact-b01":"mirv-drum"]:["hatch","launch","ordinary-impact-b01"]){
++    if(track?.fullMix&&!track.arcadePieces)for(const id of scene==="country-strike"?["mirv-split",track.arcadePieces?"ordinary-impact-b01":"mirv-drum"]:["hatch","launch","ordinary-impact-b01"]){
+       const node=sourceFor(catalog.find(item=>item.id===id));if(node)stems.set(id,node);
+     }
+     const runtime: LabRuntime = {
+@@ -165,16 +164,13 @@
+             if(kind==="audio-lab-split"){inFlight=false;american?.flying(false);american?.cue("split");}
+             if(kind==="audio-lab-country-beat")american?.cue("impact",1,impacts++===0);
+           }else if(scene==="country-strike"){
+-            if(kind==="audio-lab-country-launch")playStem("mirv-air",true);
+             if(kind==="audio-lab-split")playStem("mirv-split");
+             if(kind==="audio-lab-country-beat")playStem(track.arcadePieces?"ordinary-impact-b01":"mirv-drum");
+-            if(kind==="audio-lab-country-flight-ended")stems.get("mirv-air")?.pause();
+           }else if(scene==="impact"){
+             if(kind==="audio-lab-hatch"){playStem("hatch");restartAudioAt=clock+230;}
+             if(kind==="audio-lab-cue")playStem("ordinary-impact-b01");
+           }
+         }
+-        if(kind==="audio-lab-country-flight-ended" && track?.id==="mirv-air")audio?.pause();
+         if(kind===(track?.cueKind??"audio-lab-cue")){
+           if(track?.cueDelayMs)restartAudioAt=clock+track.cueDelayMs;
+           else emitSound();
+--- /dev/null
++++ b/tools/tow-reference-effects-qa.ts
+@@ -0,0 +1,11 @@
++import assert from "node:assert/strict";
++import {referenceImpactScale,referenceImpact} from "../src/client/gfx/mirv-vfx";
++assert.equal(referenceImpactScale(Infinity),1);
++assert(referenceImpactScale(50)<1 && referenceImpactScale(50)>referenceImpactScale(20));
++const calls: {p:string; args:unknown[]}[]=[];
++const context = new Proxy({}, {get(_target,p){return (...args:unknown[])=>{calls.push({p:String(p),args});};},set(_target,p,value){calls.push({p:String(p),args:[value]});return true;}});
++referenceImpact(context as CanvasRenderingContext2D,77,84,.12,2,false,referenceImpactScale(50));
++assert(calls.some(({p,args})=>p==="translate"&&args[0]===77&&args[1]===84));
++assert(calls.some(({p,args})=>p==="strokeStyle"&&String(args[0]).startsWith("rgba(255,235,203")));
++assert(!calls.some(({p})=>p==="arc"),"the phase-two reference uses no thick circular shock");
++console.log("Reference paint: narrow pale wave, no stacked shock");

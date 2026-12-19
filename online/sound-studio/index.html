@@ -44,6 +44,10 @@ header{background:var(--base);border-color:#ffffff12}.top{min-height:58px}.brand
 @media(max-width:360px){.groups{grid-template-columns:repeat(2,minmax(0,1fr))}.groups button{min-height:36px}}
 .scene-status{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;color:var(--mute);font-size:.84rem;border-bottom:1px solid var(--stroke)}
 .scene-status button{flex:none;padding:7px 10px;border:1px solid var(--stroke);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+.scene-tools{gap:7px;min-height:48px}
+.scene-tools .scene-control{width:34px;height:34px;border-radius:10px}
+.scene-tools .scene-control svg{width:15px;height:15px}
+.scene-tools-reading{flex:1;min-width:0;color:var(--mute);font-size:.77rem;line-height:1.28;margin:0;padding:0 2px 0 4px}
 </style></head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><symbol id="arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol><symbol id="frame" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol><symbol id="wave" viewBox="0 0 24 24"><path d="M3 12h2l2-5 3 10 3-13 3 15 2-7h3"/></symbol><symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol><symbol id="play" viewBox="0 0 24 24"><path d="M9 5.5 18 12l-9 6.5z" fill="currentColor"/></symbol><symbol id="pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="2.7"/></symbol><symbol id="repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4m4-4H7a4 4 0 0 0-4 4m4 12-4-4 4-4m-4 4h14a4 4 0 0 0 4-4"/></symbol><symbol id="stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></symbol></svg>
@@ -56,14 +60,15 @@ header{background:var(--base);border-color:#ffffff12}.top{min-height:58px}.brand
 <div class="mode" id="modes" aria-label="Режим воспроизведения"><button id="mode-audio" type="button" aria-pressed="true" disabled>Звук</button><button id="mode-scene" type="button" aria-pressed="false" disabled>Сцена</button></div>
 <div id="distance-buttons" class="mode distance-buttons" role="group" aria-label="Дистанция полёта" hidden><button type="button" data-distance="near" aria-pressed="true">Ближняя</button><button type="button" data-distance="middle" aria-pressed="false">Средняя</button><button type="button" data-distance="far" aria-pressed="false">Дальняя</button></div><div id="timeline" hidden><input class="range" id="seek" type="range" aria-label="Позиция воспроизведения" min="0" max="1" step=".001" value="0" disabled><div class="times"><span id="elapsed">0:00</span><span id="total">—</span></div></div>
 <div class="transport"><button type="button" class="icon primary" id="toggle" aria-label="Воспроизвести" disabled><svg aria-hidden="true"><use href="#play"/></svg></button><button type="button" class="icon" id="stop-btn" aria-label="Стоп" disabled><svg aria-hidden="true"><use href="#stop"/></svg></button><button type="button" class="icon repeat-toggle" id="repeat-btn" aria-pressed="false" aria-label="Повтор звука" title="Повтор звука" hidden><svg aria-hidden="true"><use href="#repeat"/></svg></button><p class="status" id="status" role="status" hidden></p></div></section>
-<section class="panel scene-box" id="scene-box" aria-label="Игровая сцена" hidden><div class="scene-tools"><a id="open-scene" target="_blank" rel="noopener" aria-label="Открыть сцену в новой вкладке" title="Открыть в новой вкладке"><svg aria-hidden="true"><use href="#arrow"/></svg></a></div><div class="scene-status" id="scene-status" hidden><span id="scene-status-text" role="status"></span><button type="button" id="scene-retry" hidden>Повторить</button></div><div id="frame-slot"></div></section></div></div><div class="spacer"></div></main>
+<section class="panel scene-box" id="scene-box" aria-label="Игровая сцена" hidden><div class="scene-tools"><p id="scene-hint" class="scene-tools-reading"></p><button type="button" class="icon scene-control" id="scene-play" aria-label="Воспроизвести сцену" title="Воспроизвести сцену"><svg aria-hidden="true"><use href="#play"/></svg></button><button type="button" class="icon scene-control repeat-toggle" id="scene-loop" aria-label="Повтор звука в сцене" title="Зациклить сцену со звуком" aria-pressed="false"><svg aria-hidden="true"><use href="#repeat"/></svg></button><a id="open-scene" target="_blank" rel="noopener" aria-label="Открыть сцену в новой вкладке" title="Открыть в новой вкладке"><svg aria-hidden="true"><use href="#arrow"/></svg></a></div><div class="scene-status" id="scene-status" hidden><span id="scene-status-text" role="status"></span><button type="button" id="scene-retry" hidden>Повторить</button></div><div id="frame-slot"></div></section></div></div><div class="spacer"></div></main>
 <div class="phone-controls" id="phone" hidden><button type="button" class="small now-small" id="jump"></button><button type="button" class="icon" id="phone-toggle" aria-label="Воспроизвести"><svg aria-hidden="true"><use href="#play"/></svg></button><button type="button" class="icon" id="phone-stop" aria-label="Стоп"><svg aria-hidden="true"><use href="#stop"/></svg></button><button type="button" class="icon repeat-toggle" id="phone-repeat" aria-pressed="false" aria-label="Повтор звука" title="Повтор звука" hidden><svg aria-hidden="true"><use href="#repeat"/></svg></button></div>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
 const audio=new Audio(); audio.preload="metadata";
 let items=[],category="",scope="",current,mode="audio",frame,frameReady=false,pending,sceneState="stopped",sceneTime=0,sceneDuration=NaN,loadTimer,frameError=false,attempt=0,distance="near";
-const studioBuild="scene-atlas-2";
+const studioBuild="scene-audio-3";
+let sceneLoop=false;
 function sceneNotice(message="",canRetry=false){
  $("scene-status-text").textContent=message;
  $("scene-status").hidden=!message;
@@ -90,7 +95,7 @@ function update(){
  const running=playing(),sound=mode==="audio",t=sound?audio.currentTime:sceneTime,d=sound?audio.duration:sceneDuration;
  for(const id of ["repeat-btn","phone-repeat"]){const b=$(id);b.hidden=!(sound&&current?.src);b.setAttribute("aria-pressed",String(audio.loop));}
  const ready=!!(current&&(sound?current.src:current.scene)); const replay=!sound&&sceneState==="ended";const label=running?"Пауза":replay?"Повторить сцену":"Воспроизвести";
- for(const id of ["toggle","phone-toggle"]){const b=$(id);b.disabled=!ready;icon(b,running?"pause":replay?"repeat":"play",label);}
+ for(const id of ["toggle","phone-toggle","scene-play"]){const b=$(id);b.disabled=!ready;icon(b,running?"pause":replay?"repeat":"play",label);}
  for(const id of ["stop-btn","phone-stop"]){$(id).disabled=!ready;}
  $("mode-audio").disabled=!current?.src;$("mode-scene").disabled=!current?.scene;
  $("mode-audio").setAttribute("aria-pressed",String(sound));$("mode-scene").setAttribute("aria-pressed",String(!sound));
@@ -99,6 +104,10 @@ function update(){
  $("elapsed").textContent=format(t);$("total").textContent=format(d);
  const seek=$("seek");seek.disabled=!sound||!(d>0);seek.max=d>0?d:1;if(document.activeElement!==seek||!seek.matches(":active"))seek.value=t||0;seek.style.setProperty("--progress",((Number.isFinite(t)&&d>0?Math.max(0,Math.min(1,t/d)):0)*100)+"%");
  showDock();
+ $("scene-loop").disabled=!current?.scene;
+ $("scene-loop").setAttribute("aria-pressed",String(sceneLoop));
+ $("scene-hint").textContent=current?.sceneHint||(current?.scene==="interface"?"Нажми ▶: студия сама покажет действие.":"");
+ $("scene-hint").hidden=!$("scene-hint").textContent;
  $("modes").hidden=!(current?.src && current?.scene);
  $("distance-buttons").hidden=!(current?.scene==="impact"&&mode==="scene");
  for(const button of $("distance-buttons").children)button.setAttribute("aria-pressed",String(button.dataset.distance===distance));
@@ -116,7 +125,7 @@ function select(item,{start=false,preferred}={}){
   $("now-title").textContent=item.title;
   $("now-title").title=item.description||"";
   for(const li of $("items").children){const active=li.dataset.id===item.id;li.classList.toggle("active",active);li.querySelector(".item").setAttribute("aria-current",String(active));icon(li.querySelector(".row-play"),"play","Воспроизвести "+li.querySelector("strong").textContent);}
-  setMode(preferred||(scope==="scenes"&&item.scene?"scene":item.src?"audio":"scene"),false);
+  setMode(preferred||(item.scene?"scene":"audio"),false);
  }else if(preferred&&preferred!==mode)setMode(preferred,false);
  if(start)toggle();else update();
 }
@@ -145,7 +154,7 @@ function ensureFrame(){
  url.searchParams.set("studioScene",current.scene);
  url.searchParams.set("studioTrack",current.id);
  url.searchParams.set("studioBuild",studioBuild);
- const cues=new Set(["hatch","launch","ordinary-impact-b01","mirv-air","mirv-split","mirv-drum"]);
+ const cues=new Set(["hatch","launch","ordinary-impact-b01","mirv-split","mirv-drum"]);
  const sceneTracks=[current,...items.filter(item=>item!==current&&cues.has(item.id)&&current.fullMix)]
   .map(({id,scene,src,cueKind,cueDelayMs,gain,fullMix,arcadePieces,surface,variant})=>({id,scene,src:src?new URL(src).pathname:undefined,cueKind,cueDelayMs,gain,fullMix,arcadePieces,surface,variant}));
  url.searchParams.set("studioManifest",JSON.stringify(sceneTracks));
@@ -192,9 +201,13 @@ window.addEventListener("message",e=>{
  if(d.state==="ready"||d.state==="stopped"){frameReady=true;frameError=false;clearTimeout(loadTimer);loadTimer=undefined;if(pending){sendScene(pending);pending=undefined;}sceneNotice();setStatus("");}
  if(["playing","paused","ended","stopped"].includes(d.state))setStatus("");
  if(d.state==="error"){failFrame("Сцена не запустилась.",frame);return;}
- const elapsed=d.currentTime??d.elapsed;sceneState=d.state;
+ const elapsed=d.currentTime??d.elapsed,justEnded=d.state==="ended"&&sceneState!=="ended";sceneState=d.state;
  sceneTime=Number.isFinite(elapsed)?Math.max(0,elapsed):0;
  sceneDuration=Number.isFinite(d.duration)&&d.duration>0?Math.max(sceneTime,d.duration):NaN;update();
+ if(justEnded&&sceneLoop&&mode==="scene"&&frameReady){
+  const currentFrame=frame;
+  setTimeout(()=>{if(sceneLoop&&mode==="scene"&&frame===currentFrame&&sceneState==="ended")sendScene("play");},current?.scene==="interface"?850:180);
+ }
 });
 const matchesScope=item=>!scope||(scope==="scenes"?!!item.scene:(scope==="variants")===!!item.variant);
 const topicOrder=["Интерфейс","Эффекты","Захват","Флот","События","Музыка"];
@@ -257,7 +270,8 @@ $("filters").addEventListener("click",event=>{
  render();
 });
 $("seek").addEventListener("input",e=>{if(mode==="audio"&&Number.isFinite(audio.duration))audio.currentTime=+e.target.value;});
-$("toggle").onclick=$("phone-toggle").onclick=toggle;
+$("toggle").onclick=$("phone-toggle").onclick=$("scene-play").onclick=toggle;
+$("scene-loop").onclick=()=>{sceneLoop=!sceneLoop;if(sceneLoop&&!playing())toggle();else update();};
 $("stop-btn").onclick=$("phone-stop").onclick=stop;
 $("repeat-btn").onclick=$("phone-repeat").onclick=()=>{audio.loop=!audio.loop;update();};
 $("scene-retry").onclick=()=>{attempt++;clearFrame();ensureFrame();update();};

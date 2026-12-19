@@ -91,7 +91,8 @@
     },
     {
       "id": "confirm",
-      "title": "Подтверждение действия",
+      "title": "Подтверждение и уведомления",
+      "sceneHint": "Нажми ▶: появится уведомление об успешном перехвате.",
       "category": "Интерфейс",
       "src": "../sfx/confirm.mp3",
       "variant": false,
@@ -100,7 +101,7 @@
         "Подтверждение"
       ],
       "scene": "interface",
-      "sceneTitle": "Подтверждение в диалоге"
+      "sceneTitle": "Уведомление об успешном перехвате"
     },
     {
       "id": "error",
@@ -273,17 +274,6 @@
       "gain": 0.66
     },
     {
-      "id": "mirv-air",
-      "title": "Гул полёта",
-      "category": "MIRV",
-      "src": "../sound-preview/cues/mirv-air-v12.ogg",
-      "scene": "country-strike",
-      "sceneTitle": "Игровая сцена MIRV",
-      "cueKind": "audio-lab-country-launch",
-      "variant": false,
-      "gain": 0.64
-    },
-    {
       "id": "start",
       "title": "Старт матча",
       "category": "События",
@@ -377,24 +367,9 @@
       "gain": 0.372
     },
     {
-      "id": "boom",
-      "title": "Большой взрыв · Big Explosion",
-      "category": "Боевые эффекты",
-      "src": "../sfx/boom.mp3",
-      "variant": false,
-      "gain": 0.339
-    },
-    {
-      "id": "warhead",
-      "title": "Взрыв малого заряда",
-      "category": "Боевые эффекты",
-      "src": "../sfx/warhead.mp3",
-      "variant": false,
-      "gain": 0.35
-    },
-    {
       "id": "intercept",
-      "title": "Перехват / луч",
+      "title": "Звук перехвата и луча",
+      "description": "Звук самого эффекта. Уведомление после него звучит отдельно.",
       "category": "Боевые эффекты",
       "src": "../sfx/intercept.mp3",
       "variant": false,
