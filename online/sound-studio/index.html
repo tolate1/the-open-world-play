@@ -31,14 +31,16 @@ header{background:var(--base);border-color:#ffffff12}.top{min-height:58px}.brand
 @media(max-width:770px){.top{gap:7px}.topnav{min-width:0}.topnav a{min-width:0}.nav-long{display:none}.nav-short{display:inline}.topnav .linkarrow{margin-left:2px}.wrap{max-width:100%}}
 .hero{padding-block:clamp(24px,3vw,40px) 20px}.hero h1{margin:0}.finder{display:grid;grid-template-columns:minmax(0,1fr) minmax(84px,auto);gap:8px;align-items:stretch}.finder .search{margin:0}.finder select{max-width:145px;min-width:0;background:#242528;color:var(--ink);border:1px solid #ffffff0f;border-radius:12px;padding:0 6px;font-size:.73rem;text-overflow:ellipsis}.finder select:focus-visible{outline:2px solid #fff;outline-offset:2px}.groups{margin-bottom:7px}.items li{min-height:44px}.item-copy{min-width:0}.item strong{font-size:.87rem}.now-title{margin:0 0 15px}.mode{margin-bottom:16px}.scene-box{position:relative}.scene-box #open-scene{position:absolute;top:10px;right:10px;display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:#1a1b20db;color:white;border:1px solid #ffffff26}.scene-box #open-scene svg{width:15px;height:15px}.spacer{height:58px}@media(max-width:770px){.hero{padding-block:20px 14px}.now-title{margin-bottom:12px}.finder select{max-width:113px}}
 .repeat-toggle[aria-pressed=true]{color:#111215!important;background:#f1f1f3!important;border-color:#f1f1f3!important}.repeat-toggle svg{width:17px!important;height:17px!important}.studio-name{display:flex;align-items:center;gap:8px;white-space:nowrap;margin:0;font-size:1.04rem;letter-spacing:-.02em;font-weight:680}.studio-name svg{width:19px;height:19px;color:#a8a9ae}.studio-content{padding-top:18px}.screen-reader{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.topnav a{font-size:.77rem}.items li{min-height:44px}.item .item-symbol{background:transparent}.items li.active .item-symbol{background:transparent}.topnav a:first-child{background:transparent}.topnav a:hover,.topnav a:focus-visible{background:#ffffff0b}@media(max-width:770px){.studio-content{padding-top:12px}.studio-name{font-size:.92rem}.studio-name svg{width:16px}.topnav a{font-size:.70rem}}@media(max-width:345px){.studio-name svg{display:none}}
+
+.finder{display:block}.topic-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 6px;margin:6px 0 9px}.topic-tabs button{min-height:34px;padding:4px 5px;border-radius:9px;border:1px solid #ffffff0f;background:transparent;color:#c3c4c9;font-weight:600;font-size:.73rem;line-height:1.15;white-space:nowrap;transition:none}.topic-tabs button:hover{background:#ffffff09}.topic-tabs button[aria-pressed=true]{color:#111215;background:#ededee;border-color:#ededee}.topic-tabs button:focus-visible{outline:2px solid #f5f5f6;outline-offset:2px}.groups{margin-bottom:7px}.items{scroll-margin:8px}.topic-tabs:after{content:none}@media (max-width:770px){.topic-tabs{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-block:6px 8px}.topic-tabs button{min-height:44px;padding:5px 4px}}
 </style></head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><symbol id="arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol><symbol id="frame" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol><symbol id="wave" viewBox="0 0 24 24"><path d="M3 12h2l2-5 3 10 3-13 3 15 2-7h3"/></symbol><symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol><symbol id="play" viewBox="0 0 24 24"><path d="M9 5.5 18 12l-9 6.5z" fill="currentColor"/></symbol><symbol id="pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="2.7"/></symbol><symbol id="repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4m4-4H7a4 4 0 0 0-4 4m4 12-4-4 4-4m-4 4h14a4 4 0 0 0 4-4"/></symbol><symbol id="stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></symbol></svg>
 <header><div class="wrap top"><h1 class="studio-name"><svg aria-hidden="true"><use href="#wave"/></svg>Студия звука</h1><nav class="topnav" aria-label="Навигация"><a href="../">В игру<span class="linkarrow" aria-hidden="true"><svg><use href="#arrow"/></svg></span></a><a href="../sound-preview/">Архив<span class="linkarrow" aria-hidden="true"><svg><use href="#arrow"/></svg></span></a></nav></div></header>
 <main class="wrap studio-content">
 <div class="layout"><section class="panel" aria-labelledby="library-title"><h2 id="library-title" class="screen-reader">Звуки</h2><span id="count" class="screen-reader" aria-live="polite"></span>
-<div class="finder"><label class="search"><svg aria-hidden="true"><use href="#search"/></svg><input id="query" type="search" aria-label="Поиск звуков и сцен" placeholder="Поиск" autocomplete="off"></label><select id="filters" aria-label="Категории"></select></div>
-<div id="groups" class="groups" aria-label="Версии звуков"><button type="button" class="chip" data-scope="" aria-pressed="true">Все</button><button type="button" class="chip" data-scope="live" aria-pressed="false">В игре</button><button type="button" class="chip" data-scope="variants" aria-pressed="false">Варианты</button><button type="button" class="chip" data-scope="scenes" aria-pressed="false">Сцены</button></div><ul id="items" class="items" aria-label="Звуки"></ul><p id="empty" class="empty" role="status">Загрузка…</p></section>
+<div class="finder"><label class="search"><svg aria-hidden="true"><use href="#search"/></svg><input id="query" type="search" aria-label="Поиск звуков и сцен" placeholder="Поиск" autocomplete="off"></label></div>
+<div id="groups" class="groups" aria-label="Версии звуков"><button type="button" class="chip" data-scope="" aria-pressed="true">Все</button><button type="button" class="chip" data-scope="live" aria-pressed="false">В игре</button><button type="button" class="chip" data-scope="variants" aria-pressed="false">Варианты</button><button type="button" class="chip" data-scope="scenes" aria-pressed="false">Сцены</button></div><div id="filters" class="topic-tabs" role="group" aria-label="Категории"></div><ul id="items" class="items" aria-label="Звуки"></ul><p id="empty" class="empty" role="status">Загрузка…</p></section>
 <div class="right"><section id="player" class="panel" aria-labelledby="now-title"><h2 id="now-title" class="now-title">Плеер</h2>
 <div class="mode" id="modes" aria-label="Режим воспроизведения"><button id="mode-audio" type="button" aria-pressed="true" disabled>Звук</button><button id="mode-scene" type="button" aria-pressed="false" disabled>Сцена</button></div>
 <div id="timeline" hidden><input class="range" id="seek" type="range" aria-label="Позиция воспроизведения" min="0" max="1" step=".001" value="0" disabled><div class="times"><span id="elapsed">0:00</span><span id="total">—</span></div></div>
@@ -145,31 +147,65 @@ window.addEventListener("message",e=>{
  const elapsed=d.currentTime??d.elapsed;sceneState=d.state;if(Number.isFinite(elapsed)&&elapsed>=0)sceneTime=elapsed;if(Number.isFinite(d.duration)&&d.duration>0)sceneDuration=d.duration;update();
 });
 const matchesScope=item=>!scope||(scope==="scenes"?!!item.scene:(scope==="variants")===!!item.variant);
+const topicOrder=["Интерфейс","Эффекты","Захват","Флот","События","Музыка"];
+function topicFor(item){
+ const cat=item.category, scene=item.scene;
+ if(["Интерфейс","Захват","Флот","События","Музыка"].includes(cat))return cat;
+ if(cat==="Варианты"){
+  if(scene==="country"||scene==="capture")return "Захват";
+  if(["boat","launch","shot","sink"].includes(scene)||item.id==="warship-order")return "Флот";
+ }
+ return "Эффекты";
+}
+const availableTopics=()=>new Set(items.filter(matchesScope).map(topicFor));
+
 function render(){
  const q=norm($("query").value.trim()), blocks=[];
- const list=items.filter(item=>matchesScope(item)&&(!category||item.category===category)&&(!q||norm([item.title,item.category,item.sceneTitle,item.description,item.variant,item.aliases].join(" ")).includes(q)));
+ const list=items.filter(item=>matchesScope(item)&&(!category||topicFor(item)===category)&&(!q||norm([item.title,item.category,topicFor(item),item.sceneTitle,item.description,item.variant,item.aliases].join(" ")).includes(q)));
  for(const item of list){const li=document.createElement("li"),label=document.createElement("button"),title=document.createElement("strong"),play=document.createElement("button");
   li.dataset.id=item.id;label.type=play.type="button";label.className="item";title.textContent=item.title;label.setAttribute("aria-label",item.title+(item.scene?", есть сцена":""));const mark=document.createElement("span"),copy=document.createElement("span");mark.className="item-symbol";mark.append(makeIcon(item.scene?"frame":"wave"));copy.className="item-copy";copy.append(title);label.append(mark,copy);label.onclick=()=>select(item);
   play.className="row-play";play.append(makeIcon(item===current&&playing()?"pause":"play"));play.setAttribute("aria-label","Воспроизвести "+item.title);play.onclick=()=>select(item,{start:true});
   if(item===current){li.classList.add("active");label.setAttribute("aria-current","true");}
   li.append(label,play);blocks.push(li);
  }
- $("items").replaceChildren(...blocks);$("count").textContent=list.length===items.length?String(items.length):String(list.length);
+ $("items").replaceChildren(...blocks);$("items").scrollTop=0;$("count").textContent=list.length===items.length?String(items.length):String(list.length);
  $("empty").hidden=!!list.length;$("empty").textContent=items.length?"Ничего не найдено.":"В каталоге пока нет записей.";
  update();
 }
 function filters(){
- const parts=["",...new Set(items.filter(matchesScope).map(item=>item.category))];
- $("filters").replaceChildren(...parts.map(value=>new Option(value||"Категории",value,value===category,value===category)));
+ const available=availableTopics();
+ if(category&&!available.has(category))category="";
+ const parts=["",...topicOrder.filter(value=>available.has(value))];
+ $("filters").hidden=parts.length<3;
+ $("filters").replaceChildren(...parts.map(value=>{
+  const button=document.createElement("button");
+  button.type="button";button.dataset.topic=value;button.textContent=value||"Все темы";
+  button.setAttribute("aria-pressed",String(value===category));return button;
+ }));
 }
 for(const type of ["loadedmetadata","durationchange","timeupdate","seeked","emptied"])audio.addEventListener(type,update);
 audio.addEventListener("playing",()=>{if(mode==="audio"){setStatus("");update();}});
 audio.addEventListener("pause",()=>{if(mode==="audio")update();});
 audio.addEventListener("ended",()=>{if(mode==="audio"){setStatus("");update();}});
 audio.addEventListener("error",()=>{if(current?.src&&mode==="audio")setStatus("Звук не загрузился.");});
-$("groups").addEventListener("click",event=>{const b=event.target.closest("[data-scope]");if(!b)return;scope=b.dataset.scope;category="";for(const el of $("groups").children)el.setAttribute("aria-pressed",String(el===b));filters();render();});
+$("groups").addEventListener("click",event=>{const b=event.target.closest("[data-scope]");if(!b)return;scope=b.dataset.scope;for(const el of $("groups").children)el.setAttribute("aria-pressed",String(el===b));filters();render();});
 $("query").addEventListener("input",render);
-$("filters").addEventListener("change",e=>{category=e.target.value;render();});
+$("filters").addEventListener("keydown",event=>{
+ if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"].includes(event.key))return;
+ const buttons=Array.from($("filters").querySelectorAll("button"));
+ const at=buttons.indexOf(event.target);if(at<0)return;
+ const columns=getComputedStyle($("filters")).gridTemplateColumns.split(" ").length;
+ const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns}[event.key]||0;
+ const next=event.key==="Home"?0:event.key==="End"?buttons.length-1:Math.max(0,Math.min(buttons.length-1,at+step));
+ event.preventDefault();buttons[next]?.focus();
+});
+$("filters").addEventListener("click",event=>{
+ const button=event.target.closest("button[data-topic]");
+ if(!button||button.dataset.topic===category)return;
+ category=button.dataset.topic;
+ for(const other of $("filters").children)other.setAttribute("aria-pressed",String(other===button));
+ render();
+});
 $("seek").addEventListener("input",e=>{if(mode==="audio"&&Number.isFinite(audio.duration))audio.currentTime=+e.target.value;});
 $("toggle").onclick=$("phone-toggle").onclick=toggle;
 $("stop-btn").onclick=$("phone-stop").onclick=stop;
