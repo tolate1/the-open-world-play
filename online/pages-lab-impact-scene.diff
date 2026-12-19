@@ -5577,3 +5577,176 @@ index a80efc7..d020dcd 100644
 +  openScene("ready");
 +  scheduleTick();
 +}
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -71,6 +71,25 @@
+ 
+ const TAU = Math.PI * 2;
+ 
++type InkBounds = { left: number; top: number; right: number; bottom: number };
++const structureInkCache = new WeakMap<HTMLCanvasElement, InkBounds>();
++function structureInk(canvas: HTMLCanvasElement): InkBounds {
++  const cached = structureInkCache.get(canvas);
++  if (cached) return cached;
++  const { width, height } = canvas;
++  const rgba = canvas.getContext("2d")?.getImageData(0,0,width,height).data;
++  let left = width, top = height, right = 0, bottom = 0;
++  if (rgba) for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
++    // Match the visible silhouette; don't include the faint contact shadow or canvas padding.
++    if (rgba[(y*width+x)*4+3]<112) continue;
++    left=Math.min(left,x); top=Math.min(top,y);
++    right=Math.max(right,x+1); bottom=Math.max(bottom,y+1);
++  }
++  const bounds = right > left ? {left,top,right,bottom} : {left:0,top:0,right:width,bottom:height};
++  structureInkCache.set(canvas,bounds);
++  return bounds;
++}
++
+ function laserMuzzle(x: number, y: number, tx: number, ty: number, scale: number): [number, number] {
+   const distance = Math.hypot(tx - x, ty - y);
+   const offset = Math.min(distance / 2, Math.max(23, Math.min(40, scale * 5 + 15)));
+@@ -879,16 +898,12 @@
+       const building = s.activeTick > sim.tick;
+       const finish = finishFor("building", o.loadout?.building);
+       const badge = finish ? undefined : ownerBuildingBadge(s.kind, o.color);
+-      ctx.globalAlpha = building ? 0.55 : 1;
+-      if (badge) {
+-        const k = size / Math.max(badge.width, badge.height);
+-        const w = badge.width * k, h = badge.height * k;
+-        ctx.drawImage(badge, sx - w / 2, sy - h / 2, w, h);
+-      } else {
+-        const spr = structureSprite(s.kind, finish ? finishRgb(finish, 0) : o.color, px, finish, this.reduceMotion ? 0 : t);
+-        const dw = (spr.width / px) * size;
+-        ctx.drawImage(spr, sx - dw / 2, sy - dw / 2, dw, dw);
+-      }
++      const artSprite = badge ?? structureSprite(s.kind, finish ? finishRgb(finish, 0) : o.color, px, finish, this.reduceMotion ? 0 : t);
++      const spriteScale = size / (badge ? Math.max(badge.width,badge.height) : px);
++      const artW = artSprite.width*spriteScale, artH = artSprite.height*spriteScale;
++      const artLeft = sx-artW/2, artTop = sy-artH/2;
++      ctx.globalAlpha = building ? .55 : 1;
++      ctx.drawImage(artSprite,artLeft,artTop,artW,artH);
+       ctx.globalAlpha = 1;
+       const u = size / 2;
+       if (building) {
+@@ -993,6 +1008,7 @@
+         }
+       }
+       const gauge = s.kind === R.S_SAM || s.kind === R.S_SILO;
++      let meter: {ready:boolean; fill:number} | undefined;
+       if (gauge) {
+         const { ready, capacity, fill } = s.kind === R.S_SILO ? sim.siloChargeStatus(s) : {
+           ready: s.ammo,
+@@ -1000,21 +1016,27 @@
+           fill: Math.min(1, (s.ammo + (s.ammo < s.level && s.reloadAt > 0 ?
+             Math.max(0, Math.min(1, 1 - (s.reloadAt - sim.tick) / R.SAM_COOLDOWN_TICKS)) : 0)) / s.level),
+         };
+-        if (ready < capacity) this.capacityBadge(ctx, sx, sy, u, badge, ready > 0, fill);
++        if (ready < capacity) meter = {ready:ready>0,fill};
+       }
+-      if (s.level > 1) {
+-        ctx.save();
+-        ctx.font = uiCanvasFont(`800 ${u * .82}px`);
+-        ctx.textAlign = "center";
+-        ctx.textBaseline = "top";
+-        ctx.lineJoin = "round";
+-        ctx.lineWidth = u * .16;
+-        ctx.strokeStyle = "#182331";
+-        ctx.fillStyle = "#fff";
+-        const y = sy + u * 1.16;
+-        ctx.strokeText(String(s.level), sx, y);
+-        ctx.fillText(String(s.level), sx, y);
+-        ctx.restore();
++      if (s.level > 1 || meter) {
++        const ink = structureInk(artSprite);
++        if (meter) this.capacityBar(ctx, artLeft+ink.left*spriteScale, artTop+ink.bottom*spriteScale+u*.16,
++          (ink.right-ink.left)*spriteScale, u*.23, meter.ready, meter.fill);
++        if (s.level > 1) {
++          ctx.save();
++          ctx.font = uiCanvasFont(`800 ${u*.82}px`);
++          ctx.textAlign = "center";
++          ctx.textBaseline = "bottom";
++          ctx.lineJoin = "round";
++          ctx.lineWidth = u * .16;
++          ctx.strokeStyle = "#182331";
++          ctx.fillStyle = "#fff";
++          const y = artTop+ink.top*spriteScale-u*.13;
++          const x = artLeft+(ink.left+ink.right)*spriteScale/2;
++          ctx.strokeText(String(s.level), x, y);
++          ctx.fillText(String(s.level), x, y);
++          ctx.restore();
++        }
+       }
+       ctx.restore();
+       // The timer is a readable UI label, not a component of the building art.
+@@ -1023,50 +1045,18 @@
+     }
+   }
+ 
+-  private capacityBadge(ctx: CanvasRenderingContext2D, x: number, y: number, u: number, badge: HTMLCanvasElement | undefined, ready: boolean, fill: number): void {
+-    // A dock-style status chip on the art's shoulder, not a rim around the building.
+-    // All lengths are in the same fixed map units as the building and level number.
+-    const k = badge ? u / Math.max(badge.width, badge.height) : 1;
+-    const rx = badge ? badge.width * k : u;
+-    const ry = badge ? badge.height * k : u;
+-    const r = u * .43;
+-    x += rx * .80;
+-    y -= ry * .83;
+-    const arc = (color: string, radius: number, width: number, progress=1) => {
+-      ctx.strokeStyle = color;
+-      ctx.lineWidth = width;
+-      ctx.beginPath();
+-      ctx.arc(0, 0, radius, -Math.PI / 2, -Math.PI / 2 + TAU * progress);
+-      ctx.stroke();
+-    };
+-
++  private capacityBar(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, ready: boolean, fill: number): void {
++    // Same simple flat track and blue fill as the regular HUD, sized in map units.
+     ctx.save();
+-    ctx.translate(x,y);
+-    ctx.beginPath();
+-    ctx.arc(0,r*.12,r,0,TAU);
+-    ctx.fillStyle = "#07101980";
+-    ctx.fill();
+-
+-    const glass = ctx.createLinearGradient(0,-r,0,r);
+-    glass.addColorStop(0,"#364956");
+-    glass.addColorStop(.52,"#253440");
+-    glass.addColorStop(1,"#17242f");
+-    ctx.beginPath();
+-    ctx.arc(0,0,r,0,TAU);
+-    ctx.fillStyle = glass;
+-    ctx.fill();
+-    arc("#09141e",r,r*.14);
+-    arc("#8b9cab",r*.91,r*.07);
+-
+-    ctx.lineCap = "round";
+-    arc(ready ? "#526675" : "#91565b",r*.61,r*.22);
+-    if (fill > 0) arc(ready ? "#9af4c7" : "#db8787",r*.61,r*.22,fill);
+-
+-    // Dock-like single ink mark; no second numeral to compete with the building level.
+     ctx.beginPath();
+-    ctx.arc(0,0,r*.13,0,TAU);
+-    ctx.fillStyle = ready ? "#b8efd5" : "#c58d92";
++    ctx.roundRect(x,y,width,height,height/2);
++    ctx.fillStyle = ready ? "#293841" : "#83474c";
+     ctx.fill();
++    if (fill > 0) {
++      ctx.clip();
++      ctx.fillStyle = "#3e88f7";
++      ctx.fillRect(x,y,width*fill,height);
++    }
+     ctx.restore();
+   }
+ 
+@@ -2149,9 +2139,9 @@
+       const art = mapArtScale(v.scale);
+       const u = 6.6 * art;
+       // A building can share the capital's tile. Keep the capital marker clear
+-      // of the glyph and capacity ring in the same world-sized transform.
++      // of the glyph and level numeral in the same world-sized transform.
+       const building = sim.structById.get(sim.structAt[o.spawnTile] - 1);
+-      const sy = building && !building.dead ? tileY - structureSize(building.kind) * art * .71 - u : tileY;
++      const sy = building && !building.dead ? tileY - structureSize(building.kind) * art * (building.level > 1 ? 1.03 : .71) - u : tileY;
+       if (sx < -u || sy < -u || sx > v.vw + u || sy > v.vh + u) continue;
+       ctx.fillStyle = o.id === this.me ? "#ffcc00" : "#f2f4f7";
+       ctx.strokeStyle = "rgba(0,0,0,0.6)";
