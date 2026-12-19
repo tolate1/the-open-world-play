@@ -3126,3 +3126,493 @@ index a80efc7..d020dcd 100644
 +      const building = sim.structById.get(sim.structAt[o.spawnTile] - 1);
 +      const sy = building && !building.dead ? tileY - structureSize(building.kind) * art * .71 - u : tileY;
        if (sx < -u || sy < -u || sx > v.vw + u || sy > v.vh + u) continue;
+--- a/src/client/gfx/mirv-vfx.ts
++++ b/src/client/gfx/mirv-vfx.ts
+@@ -1,5 +1,5 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+-// The Open World private preview v26: cosmetic, screen-space painting only.
++// The Open World private reference: cosmetic, screen-space painting only.
+ type RGB = readonly [number,number,number];
+ const tau=Math.PI*2;
+ let carrier: HTMLImageElement | undefined;
+@@ -23,6 +23,14 @@
+ export function leadingSprite(ctx:CanvasRenderingContext2D,x:number,y:number,angle:number,owner:string):void {
+  const img=dart??=asset('dart-a.png');
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
++ // The archival hand-painted ember behind the small glyph.
++ const L=14,W=L*.2,plume=L*.6;
++ const flame=(reach:number,h:number,color:string)=>{
++  ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(-L*.43,-h);
++  ctx.quadraticCurveTo(-L*.43-reach*.45,-h*.7,-L*.43-reach,0);
++  ctx.quadraticCurveTo(-L*.43-reach*.41,h*.9,-L*.43,h);ctx.fill();
++ };
++ flame(plume*.72,W*.36,'#dc873fd4');flame(plume*.45,W*.22,'#fff0ac');
+  // A neutral painted body with the player's colour echoed in the trail.
+  if(img.complete&&img.naturalWidth)ctx.drawImage(img,-7,-3.5,14,7);
+  else {ctx.fillStyle=owner;ctx.beginPath();ctx.ellipse(0,0,4,1.8,0,0,tau);ctx.fill();}
+@@ -199,3 +207,49 @@
+  }
+  ctx.restore();return count;
+ }
++
++type RibbonPoint = (u:number)=>[number,number];
++function ribbon(ctx:CanvasRenderingContext2D,fn:RibbonPoint,p:number,reach:number,width:number,color:string[]){
++ const start=Math.max(0,p-reach);if(p-start<.002)return;
++ const left:[number,number][]=[],right:[number,number][]=[];
++ for(let i=0;i<=16;i++){const t=i/16,u=start+(p-start)*t,pt=fn(u),p0=fn(Math.max(0,u-.002)),p1=fn(Math.min(1,u+.002)),dx=p1[0]-p0[0],dy=p1[1]-p0[1],d=Math.hypot(dx,dy)||1,w=width*(.05+.95*t**1.25)*.5;
++ left.push([pt[0]-dy/d*w,pt[1]+dx/d*w]);right.push([pt[0]+dy/d*w,pt[1]-dx/d*w]);}
++ const tail=fn(start),head=fn(p);if(Math.hypot(head[0]-tail[0],head[1]-tail[1])<.1)return;
++ const grad=ctx.createLinearGradient(tail[0],tail[1],head[0],head[1]);grad.addColorStop(0,color[0]);grad.addColorStop(.52,color[1]);grad.addColorStop(1,color[2]);
++ ctx.beginPath();ctx.moveTo(...left[0]);for(let i=1;i<left.length;i++)ctx.lineTo(...left[i]);for(let i=right.length-1;i>=0;i--)ctx.lineTo(...right[i]);ctx.closePath();ctx.fillStyle=grad;ctx.fill();
++}
++const trailColors=new Map<string,string[][]>();
++export function trail(ctx:CanvasRenderingContext2D,fn:RibbonPoint,p:number,big:boolean,owner='#f38138'){
++ let palette=trailColors.get(owner);
++ if(!palette){
++   const mix=(pct:number,to='transparent')=>'color-mix(in srgb, '+owner+' '+pct+'%, '+to+')';
++   palette=[
++     [mix(0),mix(37),mix(72)],
++     [mix(0),mix(70),mix(96)],
++     [mix(0,'transparent'),mix(82,'#fff5e0'),mix(16,'#fff5e0')]
++   ];
++   trailColors.set(owner,palette);
++ }
++ ribbon(ctx,fn,p,big?.72:.52,big?4.7:3.0,palette[0]);
++ ribbon(ctx,fn,p,big?.53:.30,big?2.45:1.55,palette[1]);
++ // A tiny reflected highlight at the sprite; the rest of the trail stays tinted.
++ ribbon(ctx,fn,p,big?.032:.026,big?1.15:.8,palette[2]);
++}
++export function historicalImpactTrim(ctx:CanvasRenderingContext2D,x:number,y:number,age:number,seed:number){
++ if(age<0||age>=1.55)return;
++ const clamp=(n:number)=>Math.max(0,Math.min(1,n));
++ const fade=(n:number)=>{const u=clamp(n);return u*u*(3-2*u);};
++ const l=clamp(age/.16), shade=(.48+.52*(1-fade((age-.55)/2.7)))*(1-fade((age-1.10)/.45));
++ ctx.save();
++ for(let i=0;i<8;i++){
++   const a=i*2.399+seed, r=(i%4)*2.6, w=(6+Math.abs(Math.sin(seed+i*11.47))*12)*l;
++   ctx.fillStyle=`rgba(58,38,54,${.155*l*shade})`;
++   ctx.beginPath();ctx.ellipse(x+Math.cos(a)*r*l,y+Math.sin(a)*r*l,w,w*.73,0,0,tau);ctx.fill();
++ }
++ if(age>=.08&&age<1.27){
++   const u=clamp((age-.08)/1.19),r=6+42*(1-(1-u)**2.1);
++   ctx.strokeStyle=`rgba(255,235,203,${(1-u)**1.45*.66})`;ctx.lineWidth=1.3;
++   ctx.beginPath();ctx.ellipse(x,y,r,r*.87,0,0,tau);ctx.stroke();
++ }
++ ctx.restore();
++}
+--- a/src/client/gfx/world.ts
++++ b/src/client/gfx/world.ts
+@@ -1,6 +1,6 @@
+ import { FactoryRoads } from "./factory-roads";
+ import { navalTracerMs } from "../naval-tracer";
+-import { carrierSprite, debris, impact, leadingSprite, ownerInk, prepareMirvArt, refraction, separation } from "./mirv-vfx";
++import { carrierSprite, historicalImpactTrim, impact, leadingSprite, ownerInk, prepareMirvArt, refraction, separation, trail as mirvTrail } from "./mirv-vfx";
+ import { uiCanvasFont } from "../typography";
+ import type { CountryTrail } from "../country-burst-presentation";
+ // Everything that moves on the map: smooth unit interpolation, structures with live parts, ships,
+@@ -45,6 +45,7 @@
+   sy?: number;
+   ink?: string;
+   angle?: number;
++  frameTime?: number;
+ }
+ 
+ interface Ghost {
+@@ -115,7 +116,7 @@
+ 
+   private mirvSample?: CanvasRenderingContext2D;
+   private mirvInk = "#f38138";
+-  private mirvPaint = new Map<number, {x:number;y:number;ink:string;angle:number;at:number}>();
++  private mirvPaint = new Map<number, {x:number;y:number;ink:string;angle:number;at:number;frameTime:number}>();
+   private mirvShakeAt = -Infinity;
+   constructor(private sim: Sim, private me: number) { prepareMirvArt(); }
+ 
+@@ -248,13 +249,13 @@
+         break;
+       case "split": {
+         // Match an already-drawn sprite for livery and orientation; never move it.
+-        let nearest: {ink:string;angle:number} | undefined, distance=Infinity;
++        let nearest: {ink:string;angle:number;frameTime:number} | undefined, distance=Infinity;
+         for (const paint of this.mirvPaint.values()) {
+           const d = Math.hypot(f.x - paint.x, f.y - paint.y);
+           if (d < distance) { distance=d; nearest=paint; }
+         }
+         const ink = nearest?.ink ?? this.mirvInk;
+-        this.bursts.push({ kind: "split", x: f.x, y: f.y, r: 10, t0: now, dur: 700, angle:nearest?.angle, ink });
++        this.bursts.push({ kind: "split", x: f.x, y: f.y, r: 10, t0: now, dur: 700, angle:nearest?.angle, frameTime:nearest?.frameTime, ink });
+         break;
+       }
+       case "launch": {
+@@ -1549,17 +1550,16 @@
+     if (u.nk === R.N_MIRV) {
+       const ink = ownerInk(color);
+       this.mirvInk = ink;
+-      this.mirvPaint.set(u.uid,{x:wx,y:wy,ink,angle:ang,at:performance.now()});
++      this.mirvPaint.set(u.uid,{x:wx,y:wy,ink,angle:ang,at:performance.now(),frameTime:this.t});
+       if (!this.reduceMotion) {
+         const points: [number,number][] = [];
+         for(let i=Math.max(0,lo-22);i<=lo;i++)points.push(v.toScreen(u.ax[i],u.ay[i]));
+         points.push([sx,sy]);
+-        ctx.save();ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.lineCap="round";
+-        for(let i=1;i<points.length;i++){
+-          ctx.globalAlpha=.72*i/(points.length-1);
+-          ctx.beginPath();ctx.moveTo(...points[i-1]);ctx.lineTo(...points[i]);ctx.stroke();
+-        }
+-        ctx.restore();
++        if(points.length>1)mirvTrail(ctx,(u)=>{
++          const z=Math.max(0,Math.min(1,u))*(points.length-1);
++          const i=Math.min(points.length-2,Math.floor(z)), f=z-i, a=points[i], b=points[i+1];
++          return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
++        },1,true,ink);
+       }
+       if (carrierSprite(ctx,sx,sy,ang,this.t,this.reduceMotion)) return;
+     }
+@@ -1642,18 +1642,9 @@
+         const q = 1 - t;
+         return [q * q * sx + 2 * q * t * bx + t * t * ex, q * q * sy + 2 * q * t * by + t * t * ey];
+       };
+-      const at = trail.phase, tail = Math.max(0, at - Math.min(.5, 95 / d));
++      const at = trail.phase;
+       const ink = this.bursts.find(b=>b.kind==="split"&&b.x===trail.from.x&&b.y===trail.from.y)?.ink ?? this.mirvInk;
+-      for (let i = 0; i < 6; i++) {
+-        const a = point(tail + (at - tail) * i / 6);
+-        const b = point(tail + (at - tail) * (i + 1) / 6);
+-        ctx.strokeStyle = ink;
+-        ctx.globalAlpha = .1 + .13 * i;
+-        ctx.lineWidth = 1 + .12 * i;
+-        ctx.beginPath();
+-        ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+-        ctx.stroke();
+-      }
++      mirvTrail(ctx,point,at,false,ink);
+       const [x, y] = point(at);
+       const [px,py]=point(Math.max(0,at-.015));
+       ctx.globalAlpha=1;
+@@ -2029,15 +2020,16 @@
+             ctx.translate(dir*7*drift,dir*5*drift);ctx.rotate(dir*.32*drift);
+             ctx.beginPath();ctx.rect(dir<0?-50:0,-24,50,48);ctx.clip();
+             ctx.globalAlpha=1-drift;
+-            carrierSprite(ctx,0,0,0,this.t,false);
++            carrierSprite(ctx,0,0,0,b.frameTime??this.t,false);
+             ctx.restore();
+           }
+         }
+         separation(ctx,sx,sy,seconds,angle,b.ink??this.mirvInk,this.reduceMotion);
+-        debris(ctx,sx,sy,seconds,angle,1,this.reduceMotion);
+       } else if (b.kind === "country-burst") {
+         keep.push(b);
+-        impact(ctx,sx,sy,age/1000,Math.abs(b.x*.32+b.y*.21),this.reduceMotion);
++        const seed=Math.abs(b.x*.32+b.y*.21);
++        if(!this.reduceMotion)historicalImpactTrim(ctx,sx,sy,age/1000,seed);
++        impact(ctx,sx,sy,age/1000,seed,this.reduceMotion);
+       } else if (b.kind === "rift") {
+         keep.push(b);
+         const base = b.r * v.scale;
+--- a/src/client/sound.ts
++++ b/src/client/sound.ts
+@@ -25,6 +25,7 @@
+   | "naval-sink"
+   | "mirv-drum"
+   | "mirv-split"
++  | "mirv-air"
+   | "start"
+   | "capture-seal"
+   | "capture-04b"
+@@ -66,7 +67,8 @@
+   "crate-drop": [0.266, 0, 150, 1],
+   "naval-sink": [0.28, 0, 180, 2],
+   "mirv-drum": [0.44, 0, 0, 32],
+-  "mirv-split": [0.46, 0, 90, 4],
++  "mirv-split": [0.66, 0, 90, 4],
++  "mirv-air": [0.64, 0, 0, 1],
+   start: [0.58, 0, 1000, 1],
+   "capture-seal": [0.340, 0, 1200, 1],
+   "capture-04b": [0.30, 0, 72, 2],
+@@ -104,7 +106,7 @@
+ const releasedCues: Partial<Record<Sfx,string>> = {
+   tap:"ui-tap.ogg", capital:"capital.wav", "attack-share":"attack-share.wav",
+   start:"match-start.ogg", grab:"case-lid.ogg", "crate-drop":"case-drop.ogg",
+-  defeat:"defeat.ogg", cannon:"cannon.ogg", "naval-sink":"sinking.ogg", "mirv-drum":"deep-fx.ogg", "mirv-split":"mirv-split-scene.mp4",
++  defeat:"defeat.ogg", cannon:"cannon.ogg", "naval-sink":"sinking.ogg", "mirv-drum":"deep-fx.ogg",
+   "warship-order":"naval-ship-launch.mp3",
+ };
+ async function decodeAudio(context: AudioContext, path: string): Promise<AudioBuffer> {
+@@ -132,7 +134,7 @@
+ const effectGroup: Partial<Record<Sfx, EffectChannel>> = {
+   cannon: "shots", "warship-order":"shots", "artillery-dry": "shots", hatch: "shots", intercept: "shots", launch: "shots",
+   "naval-deploy":"shots", "ordinary-impact-b01":"explosions",
+-  boom: "explosions", warhead: "explosions", sink: "explosions", "naval-sink": "explosions", "mirv-drum": "explosions", "mirv-split": "explosions",
++  boom: "explosions", warhead: "explosions", sink: "explosions", "naval-sink": "explosions", "mirv-drum": "explosions", "mirv-split": "explosions", "mirv-air": "shots",
+   grab: "interface", "capture-seal": "capture", "capture-04b": "capture",
+ };
+ const volumes: Record<SoundChannel, { value: number; previous: number; key: string }> = {
+@@ -260,25 +262,8 @@
+   try {
+     const lossless: Sfx[] = ["capture-04b", "capture-seal", "hover-pop", "artillery-dry", "victory", "siren"];
+     const file = releasedCues[name];
+-    const path = name === "naval-deploy" ? "sound-preview/cues/12.wav" : name === "ordinary-impact-b01" ? "sound-preview/cues/impact-b01-soft.ogg" : file ? RELEASE_AUDIO + file : `sfx/${name}.${lossless.includes(name) ? "wav" : "mp3"}`;
+-    const decoded=await decodeAudio(a,path);
+-    if(name!=="mirv-split")buffers.set(name,decoded);
+-    else {
+-      const rate=decoded.sampleRate, src=decoded.getChannelData(0), win=Math.ceil(rate*.008);
+-      const envelope:number[]=[];
+-      for(let i=0;i<Math.min(decoded.length,rate*1.35);i+=win){
+-        let e=0;for(let j=i;j<Math.min(i+win,src.length);j++)e+=src[j]*src[j];
+-        envelope.push(Math.sqrt(e/win));
+-      }
+-      const onset=envelope.findIndex(x=>x>Math.max(.006,Math.max(...envelope)*.25));
+-      const at=Math.max(0,(onset-1)*win), size=Math.min(decoded.length-at,Math.ceil(rate*.94));
+-      const cue=a.createBuffer(decoded.numberOfChannels,size,rate), fade=Math.min(size,Math.round(.09*rate));
+-      for(let ch=0;ch<decoded.numberOfChannels;ch++){
+-        const out=cue.getChannelData(ch);out.set(decoded.getChannelData(ch).subarray(at,at+size));
+-        for(let i=0;i<fade;i++)out[size-fade+i]*=1-(i+1)/fade;
+-      }
+-      buffers.set(name,cue);
+-    }
++    const path = name === "mirv-air" ? "sound-preview/cues/mirv-air-v12.ogg" : name === "mirv-split" ? "sound-preview/cues/mirv-split-v12.mp3" : name === "naval-deploy" ? "sound-preview/cues/12.wav" : name === "ordinary-impact-b01" ? "sound-preview/cues/impact-b01-soft.ogg" : file ? RELEASE_AUDIO + file : `sfx/${name}.${lossless.includes(name) ? "wav" : "mp3"}`;
++    buffers.set(name,await decodeAudio(a,path));
+   } catch {
+     /* missing file: stay silent */
+   } finally {
+@@ -390,39 +375,43 @@
+   return values;
+ }
+ 
+-let mirvFlight: {source:AudioBufferSourceNode; level:GainNode; tone:BiquadFilterNode} | undefined;
+-export function syncMirvFlight(playing:boolean):void {
++let mirvFlight: {source:AudioBufferSourceNode; level:GainNode; started:number} | undefined;
++let mirvOffset=0;
++export function syncMirvFlight(playing:boolean, keepPosition=false):void {
+   const ratio = playing && !document.hidden && volumes.effects.value ? volumes.shots.value/100 : 0;
+   if (!ratio) {
+-    if(!mirvFlight || !ctx) return;
+-    const {source,level}=mirvFlight;mirvFlight=undefined;
+-    level.gain.setTargetAtTime(0,ctx.currentTime,.013);
+-    try { source.stop(ctx.currentTime+.05); } catch { /* already stopped */ }
++    const preserve=keepPosition || (playing && document.hidden);
++    if(mirvFlight && ctx){
++      const {source,level,started}=mirvFlight;mirvFlight=undefined;
++      if(preserve)mirvOffset+=Math.max(0,ctx.currentTime-started);
++      const now=ctx.currentTime;
++      level.gain.setTargetAtTime(0,now,preserve ? .014 : .071);
++      try { source.stop(now+(preserve ? .055 : .29)); } catch { /* already stopped */ }
++    }
++    if(!preserve)mirvOffset=0;
+     return;
+   }
+-  if(mirvFlight && ctx){mirvFlight.level.gain.setTargetAtTime(.23*ratio,ctx.currentTime,.02);return;}
++  if(mirvFlight && ctx){mirvFlight.level.gain.setTargetAtTime(.64*ratio,ctx.currentTime,.045);return;}
+   if(!master || !ctx || ctx.state!=="running")return;
+-  const buf=buffers.get("launch");
+-  if(!buf)return;
+-  const source=ctx.createBufferSource(), level=ctx.createGain(), tone=ctx.createBiquadFilter();
++  const buf=buffers.get("mirv-air");
++  if(!buf){void load("mirv-air");return;}
++  const source=ctx.createBufferSource(), level=ctx.createGain(), now=ctx.currentTime;
+   source.buffer=buf;
+-  if(buf.duration>1.12){
+-    source.loop=true;source.loopStart=.70;source.loopEnd=buf.duration-.32;
+-  }
+-  tone.type="highshelf";tone.frequency.value=1450;tone.gain.value=-3.5;
+-  level.gain.setValueAtTime(0,ctx.currentTime);
+-  level.gain.setTargetAtTime(.23*ratio,ctx.currentTime,.014);
+-  source.connect(level).connect(tone).connect(master);
+-  mirvFlight={source,level,tone};
++  // The archival air bed is separate from the launch clip, including past the split.
++  source.loop=true;source.loopStart=.20;source.loopEnd=Math.max(.22,buf.duration-.32);
++  if(mirvOffset>source.loopEnd)mirvOffset=source.loopStart+(mirvOffset-source.loopStart)%(source.loopEnd-source.loopStart);
++  level.gain.setValueAtTime(0,now);level.gain.setTargetAtTime(.64*ratio,now,.047);
++  source.connect(level).connect(master);
++  mirvFlight={source,level,started:now};
+   source.onended=()=>{
+-    source.disconnect();level.disconnect();tone.disconnect();
++    source.disconnect();level.disconnect();
+     if(mirvFlight?.source===source)mirvFlight=undefined;
+   };
+-  source.start();
++  source.start(now,mirvOffset);
+ }
+ 
+-document.addEventListener("visibilitychange",()=>{ if(document.hidden)syncMirvFlight(false); });
+-
++document.addEventListener("visibilitychange",()=>{ if(document.hidden)syncMirvFlight(false,true); });
++
+ let tectonicTone: { nodes: OscillatorNode[]; gain: GainNode; volume: number } | undefined;
+ 
+ export function tectonicRumble(active: boolean): void {
+--- a/src/client/game.ts
++++ b/src/client/game.ts
+@@ -317,8 +317,11 @@
+     const prevPhase = sim.phase;
+     const previousCapital = sim.owners[this.s.me]?.spawnTile;
+     this.s.pump(now);
+-    syncMirvFlight(!this.s.paused && sim.phase==="playing" &&
+-      sim.units.some(u=>!u.dead && u.kind===R.U_NUKE && u.nk===R.N_MIRV && u.owner===this.s.me));
++    const ownCarrier = sim.units.some(u=>!u.dead && u.kind===R.U_NUKE && u.nk===R.N_MIRV && u.owner===this.s.me);
++    if(this.ownMirvCarrier&&!ownCarrier&&sim.fx.some(f=>f.k==="split")){
++      this.ownMirvTail=true;this.mirvImpactBeats=0;
++    }
++    this.ownMirvCarrier=ownCarrier;
+     const capital = sim.owners[this.s.me];
+     if (prevPhase === "spawn" && !this.spectating && capital?.spawned &&
+         capital.spawnTile !== previousCapital &&
+@@ -352,8 +355,11 @@
+     if (!PHONE || this.pointers.size > 0 || now - this.lastDraw >= PHONE_FRAME_MS) {
+       this.lastDraw = now;
+       this.r.frame(true, false, this.s.paused);
+-      if (this.r.takeCountryImpact() && !document.hidden) sfx("mirv-drum", .74);
++      if (this.r.takeCountryImpact() && !document.hidden) sfx("mirv-drum", this.mirvImpactBeats++ === 0 ? .92 : .77);
+     }
++    if(this.ownMirvTail&&!this.r.countryPresentationPending())this.ownMirvTail=false;
++    syncMirvFlight(!this.s.paused&&sim.phase==="playing"&&(ownCarrier||this.ownMirvTail),
++      sim.phase==="playing"&&this.s.paused&&(ownCarrier||this.ownMirvTail));
+     if (prevPhase === "spawn" && sim.phase === "playing") {
+       this.updateHud();
+       this.warBegins();
+@@ -421,6 +427,7 @@
+         sfx("boom", Math.max(.65, near));
+         break;
+       case "nuke":
++        if (f.nk===R.N_WARHEAD&&this.r.countryPresentationPending()) break;
+         if (f.artilleryImpact) break; // The selected dry cue already played at the muzzle.
+         if (f.nk === R.N_ATOM || f.nk === R.N_HYDROGEN) {
+           const pulse = sfx("ordinary-impact-b01", Math.max(.18, near));
+@@ -436,11 +443,9 @@
+       case "launch":
+         if (f.silo && f.owner === this.s.me) {
+           sfx("hatch");
+-          if(sim.units.some(u=>!u.dead && u.kind===R.U_NUKE && u.nk===R.N_MIRV &&
+-            u.owner===f.owner && u.srcTile===f.tile && u.t<=2)) break;
+           const id = window.setTimeout(() => {
+             this.launchSounds.delete(id);
+-            if (!document.hidden) sfx("launch");
++            if (!this.s.paused&&!document.hidden) sfx("launch");
+           }, 230);
+           this.launchSounds.add(id);
+         }
+@@ -473,6 +478,9 @@
+     }
+   }
+ 
++  private ownMirvCarrier=false;
++  private ownMirvTail=false;
++  private mirvImpactBeats=0;
+   private readonly launchSounds = new Set<number>();
+   private lastDraw = 0;
+   private readonly captureCadence = new CaptureCadence();
+--- a/src/client/render.ts
++++ b/src/client/render.ts
+@@ -389,7 +389,7 @@
+     if (this.terrainBytes !== sim.map.bytes || this.pangaea) this.countryBurst.ordinaryEffect();
+     const footprints=this.otherImpactFootprints;
+     this.otherImpactFootprints=[];
+-    const staged = this.countryBurst.update(fxNow, this, sim.W, d, activeCountry.map(s => s.target),
++    const staged = this.countryBurst.update(this.countryTime(fxNow), this, sim.W, d, activeCountry.map(s => s.target),
+       tile => footprints.some(f=>sim.map.dist2(tile,f.tile)<=f.r*f.r) ? 0 : this.priorClearedOwner(tile));
+     this.countryTrails = staged.trails;
+     if (staged.impact) {
+@@ -532,6 +532,15 @@
+     return u*u*(3-2*u);
+   }
+ 
++  private countryPausedAt?: number;
++  private countryPauseOffset = 0;
++  private countryTime(now: number): number {
++    return (this.countryPausedAt ?? now) - this.countryPauseOffset;
++  }
++  countryPresentationPending(now = performance.now()): boolean {
++    return this.countryBurst.pending(this.countryTime(now));
++  }
++
+   takeCountryImpact(): boolean {
+     const impact = this.countryImpactAudible;
+     this.countryImpactAudible = false;
+@@ -548,7 +557,7 @@
+     const now = performance.now();
+     // A separate effect must not flush the whole queued country reveal: only
+     // newly changed cells inside its actual footprint should repaint immediately.
+-    for(const f of list) if(f.k==="nuke"||f.k==="meteor_impact"||f.k==="volcano")
++    for(const f of list) if((f.k==="nuke"&&f.nk!==R.N_WARHEAD)||f.k==="meteor_impact"||f.k==="volcano")
+       this.otherImpactFootprints.push({tile:f.tile,r:f.r});
+     const splits = list.filter(f => f.k === "split");
+     for (const f of splits) {
+@@ -565,12 +574,15 @@
+           fallback = owner;
+         }
+       }
+-      this.countryBurst.split(now, this.scale, f, fallback);
++      this.countryBurst.split(this.countryTime(now), this.scale, f, fallback);
+     }
+     const impactDelays = pairedSinkDelays(list);
+     for (const [index, fx] of list.entries()) {
+       const prismBuild = fx.k === "build" && fx.placed && this.skinOf[fx.owner]?.light === "scorched";
+-      this.world.event(fx, now, prismBuild, impactDelays[index]);
++      // In a staged country scene the surface already repaints at rendered cues.
++      // Do not add a different generic flash over the archival presentation.
++      if(fx.k!=="nuke"||fx.nk!==R.N_WARHEAD||!this.countryPresentationPending(now))
++        this.world.event(fx, now, prismBuild, impactDelays[index]);
+       this.testPollutionScene?.impact(fx,this.sim.tick);
+       if (fx.k === "trade" && this.sim.cfg.chaos)
+         (this.chaosSmog ??= new ChaosSmogRenderer()).arrival(fx.tile, this.sim.tick);
+@@ -859,8 +871,13 @@
+   }
+ 
+   frame(showLabels = true, compact = false, paused = false): void {
+-    this.update();
+     const now = performance.now();
++    if(paused)this.countryPausedAt??=now;
++    else if(this.countryPausedAt!==undefined){
++      this.countryPauseOffset+=Math.max(0,now-this.countryPausedAt);
++      this.countryPausedAt=undefined;
++    }
++    this.update();
+     const alpha = this.world.begin(now);
+     const elapsed = 26000 - this.sim.pangaeaRemainingMs + (paused ? 0 : alpha * this.world.tickMs);
+     this.pangaea?.pose(Math.min(1, elapsed / 26000));
+--- a/src/client/audio-lab-match.ts
++++ b/src/client/audio-lab-match.ts
+@@ -29,7 +29,7 @@
+       r.world.reduceMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
+       const resize=()=>{r.resize();r.centerOn(replay.tile,Math.max(1.3,Math.min(3.4,r.vw/133,r.vh/91)));};
+       resize();addEventListener("resize",resize);
+-      let began=false, next=0, split=false, beats=0;
++      let began=false, next=0, split=false, beats=0, opened=false, flightEnded=false;
+       const started=performance.now();
+       status.textContent="Шахта готова";
+       message("audio-lab-ready");
+@@ -43,6 +43,9 @@
+           next=now+100;
+           const events=[...replay.sim.fx.splice(0),...replay.advance()];
+           if(events.length)r.addFx(events);
++          if(!opened&&events.some(f=>f.k==="launch"&&f.silo)){
++            opened=true;message("audio-lab-country-launch");
++          }
+           if(!split&&events.some(f=>f.k==="split")){
+             split=true;status.textContent="Разделение";message("audio-lab-split");
+           }
+@@ -52,8 +55,11 @@
+           status.textContent="Раздельные вспышки · "+(++beats);
+           message("audio-lab-country-beat",{beats});
+         }
++        if(split&&beats&&!r.countryPresentationPending(now)&&!flightEnded){
++          flightEnded=true;message("audio-lab-country-flight-ended");
++        }
+         if(now-started<12500)requestAnimationFrame(draw);
+-        else{removeEventListener("resize",resize);status.textContent=beats?"Сцена завершена":"Последовательность не показана";message(beats?"audio-lab-ended":"audio-lab-error");}
++        else{if(!flightEnded)message("audio-lab-country-flight-ended");removeEventListener("resize",resize);status.textContent=beats?"Сцена завершена":"Последовательность не показана";message(beats?"audio-lab-ended":"audio-lab-error");}
+       };
+       requestAnimationFrame(draw);return;
+     }
+--- a/src/client/country-burst-presentation.ts
++++ b/src/client/country-burst-presentation.ts
+@@ -145,6 +145,10 @@
+     return { release, impact, trails };
+   }
+ 
++  pending(now: number): boolean {
++    return this.held.size > 0 || now <= this.targetGrace;
++  }
++
+   clear(): void {
+     this.held.clear();
+     this.groups.clear();

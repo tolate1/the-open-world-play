@@ -20,7 +20,7 @@ const make=(name,text)=>{const el=document.createElement(name);if(text)el.textCo
 const key='tow.sound-preview.pixabay.v1';
 let choices={capture:'C',impact:'В01'};try{choices={...choices,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
 choices.capture='C';
-let catalog=[], current, mode, serial=0, ctx, bus, clip, frontPop, softHit, opening, flight, flightTimer, bedNode, bedGain, voices = new Set(), cache=new Map(), activeListen, activeStatus;
+let catalog=[], current, mode, serial=0, ctx, bus, clip, frontPop, softHit, opening, flight, flightTimer, bedNode, bedGain, mirvAir, mirvAirNode, mirvAirGate, mirvSplit, voices = new Set(), cache=new Map(), activeListen, activeStatus;
 const cueTitle=item=>item.num+' · '+item.name;
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let cameraGain=1;
@@ -172,7 +172,7 @@ function finishSyncedImpact(){
   if(softHit)speak(softHit,0,undefined,LOW_IMPACT_GAIN,0,true);
 }
 function silence(){
- cameraGain=1;resetShake();clearTimeout(flightTimer);opening=flight=softHit=undefined;bedNode=bedGain=undefined;
+ cameraGain=1;resetShake();clearTimeout(flightTimer);opening=flight=softHit=mirvAir=mirvAirNode=mirvAirGate=mirvSplit=undefined;bedNode=bedGain=undefined;
  for(const n of voices){try{n.stop()}catch{}}
  voices.clear();
  if(!match.hidden || match.hasAttribute('src')){
@@ -199,7 +199,7 @@ async function play(item,reveal=false){
   target.searchParams.set('audio-lab',item.group);
   target.searchParams.set('tempo',$('input[name=tempo]:checked').value);
   target.searchParams.set('run',String(request));
-  target.searchParams.set('lab-v','12');
+  target.searchParams.set('lab-v','13');
   if(item.group==='impact'){
    target.searchParams.set('distance',selectedDistance());
    target.searchParams.set('impact-view',$('input[name=impact-view]:checked')?.value||'scene');
@@ -227,8 +227,30 @@ addEventListener('message',e=>{
   const req=serial;
   flightTimer=setTimeout(()=>{if(req===serial&&flight)speak(flight,0,undefined,synced?.24:.372)},230);
  }
+ if(current.group==='country-strike'&&e.data.kind==='audio-lab-country-launch'&&mirvAir&&ctx&&bus){
+  if(opening)speak(opening,0,undefined,.82);
+  mirvAirNode=ctx.createBufferSource();mirvAirGate=ctx.createGain();
+  mirvAirNode.buffer=mirvAir;mirvAirNode.loop=true;mirvAirNode.loopStart=.20;mirvAirNode.loopEnd=mirvAir.duration-.32;
+  mirvAirNode.connect(mirvAirGate).connect(bus);
+  const started=ctx.currentTime;
+  mirvAirGate.gain.setValueAtTime(0,started);
+  mirvAirGate.gain.linearRampToValueAtTime(.64,started+.20);
+  const bed=mirvAirNode,gate=mirvAirGate;
+  voices.add(bed);bed.onended=()=>{voices.delete(bed);bed.disconnect();gate.disconnect()};
+  bed.start(started);
+  const req=serial;
+  flightTimer=setTimeout(()=>{if(req===serial&&flight)speak(flight,0,undefined,.47)},230);
+ }
+ if(current.group==='country-strike'&&e.data.kind==='audio-lab-split'&&mirvSplit){
+  speak(mirvSplit,0,undefined,.66);playing.textContent='40M · разделение · звук 07';
+ }
+ if(current.group==='country-strike'&&e.data.kind==='audio-lab-country-flight-ended'&&mirvAirNode&&mirvAirGate){
+  const at=ctx.currentTime;
+  mirvAirGate.gain.setTargetAtTime(0,at,.071);mirvAirNode.stop(at+.29);
+  mirvAirNode=mirvAirGate=undefined;
+ }
  if(current.group==='country-strike'&&e.data.kind==='audio-lab-country-beat'&&clip){
-  speak(clip,0,undefined,.44);
+  speak(clip,0,undefined,e.data.beats===1?.84:.68);
   playing.dataset.cues=String(e.data.beats);
   playing.textContent='40M · отдельные вспышки: '+e.data.beats;
  }
@@ -252,11 +274,16 @@ async function playCountryStrike(){
  if(matchMedia('(max-width:700px)').matches) $('.screen').scrollIntoView({block:'start'});
  try{
   await audio();
-  const drum=await loadCue({num:'country-drum',cue:'../sfx/release-audio/deep-fx.ogg'});
+  const [drum,air,split,hatch,launch]=await Promise.all([
+   loadCue({num:'country-drum',cue:'../sfx/release-audio/deep-fx.ogg'}),
+   loadCue({num:'mirv-archival-air',cue:'cues/mirv-air-v12.ogg'}),
+   loadCue({num:'mirv-archival-07',cue:'cues/mirv-split-v12.mp3'}),
+   stockCue('hatch'),stockCue('launch')
+  ]);
   if(request!==serial)return;
-  clip=drum;
+  clip=drum;mirvAir=air;mirvSplit=split;opening=hatch;flight=launch;
   const target=new URL('match.html',location.href);
-  target.searchParams.set('audio-lab','country-strike');target.searchParams.set('run',String(request));
+  target.searchParams.set('audio-lab','country-strike');target.searchParams.set('run',String(request));target.searchParams.set('lab-v','13');
   match.hidden=false;match.src=target.href;
  }catch{if(request===serial)playing.textContent='Не удалось загрузить тест.';}
 }
