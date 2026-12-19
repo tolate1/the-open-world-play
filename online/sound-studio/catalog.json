@@ -2,29 +2,38 @@
   "items": [
     {
       "id": "scene-atom",
-      "title": "Обычная · суша",
+      "title": "Ядерный взрыв на суше",
       "sceneTitle": "Обычная · суша",
       "scene": "impact",
       "category": "Сцены целиком",
-      "fullMix": true
+      "fullMix": true,
+      "aliases": [
+        "Обычная · суша"
+      ]
     },
     {
       "id": "scene-atom-water",
-      "title": "Обычная · вода",
+      "title": "Ядерный взрыв на воде",
       "sceneTitle": "Обычная · вода",
       "scene": "impact",
       "category": "Сцены целиком",
       "fullMix": true,
-      "surface": "water"
+      "surface": "water",
+      "aliases": [
+        "Обычная · вода"
+      ]
     },
     {
       "id": "scene-hydrogen",
-      "title": "Водородная · суша",
+      "title": "Водородный взрыв на суше",
       "sceneTitle": "Водородная · суша",
       "scene": "impact",
       "category": "Сцены целиком",
       "fullMix": true,
-      "variant": "hydrogen"
+      "variant": "hydrogen",
+      "aliases": [
+        "Водородная · суша"
+      ]
     },
     {
       "id": "scene-mirv",
@@ -50,47 +59,74 @@
       "category": "Интерфейс",
       "src": "../sfx/release-audio/ui-tap.ogg",
       "variant": false,
-      "gain": 0.35
+      "gain": 0.35,
+      "scene": "interface",
+      "sceneTitle": "Нажатие кнопки игры"
     },
     {
       "id": "select",
-      "title": "Выбор",
+      "title": "Выбор пункта меню",
       "category": "Интерфейс",
       "src": "../sfx/select.mp3",
       "variant": false,
-      "gain": 0.4
+      "gain": 0.4,
+      "aliases": [
+        "Выбор"
+      ],
+      "scene": "interface",
+      "sceneTitle": "Выбор пункта меню"
     },
     {
       "id": "back",
-      "title": "Назад",
+      "title": "Кнопка «Назад»",
       "category": "Интерфейс",
       "src": "../sfx/back.mp3",
       "variant": false,
-      "gain": 0.38
+      "gain": 0.38,
+      "aliases": [
+        "Назад"
+      ],
+      "scene": "interface",
+      "sceneTitle": "Возврат к предыдущему меню"
     },
     {
       "id": "confirm",
-      "title": "Подтверждение",
+      "title": "Подтверждение действия",
       "category": "Интерфейс",
       "src": "../sfx/confirm.mp3",
       "variant": false,
-      "gain": 0.38
+      "gain": 0.38,
+      "aliases": [
+        "Подтверждение"
+      ],
+      "scene": "interface",
+      "sceneTitle": "Подтверждение в диалоге"
     },
     {
       "id": "error",
-      "title": "Недоступное действие",
+      "title": "Недоступная постройка",
       "category": "Интерфейс",
       "src": "../sfx/error.mp3",
       "variant": false,
-      "gain": 0.394
+      "gain": 0.394,
+      "aliases": [
+        "Недоступное действие"
+      ],
+      "scene": "interface",
+      "sceneTitle": "Недоступная постройка"
     },
     {
       "id": "notify",
-      "title": "Уведомление",
+      "title": "Входящее уведомление",
       "category": "Интерфейс",
       "src": "../sfx/notify.mp3",
       "variant": false,
-      "gain": 0.442
+      "gain": 0.442,
+      "aliases": [
+        "Уведомление"
+      ],
+      "scene": "interface",
+      "sceneTitle": "Игровое уведомление"
     },
     {
       "id": "hover-pop",
@@ -98,7 +134,9 @@
       "category": "Интерфейс",
       "src": "../sfx/hover-pop.wav",
       "variant": false,
-      "gain": 0.24
+      "gain": 0.24,
+      "scene": "interface",
+      "sceneTitle": "Наведение на карточку"
     },
     {
       "id": "warship-order",
@@ -184,15 +222,22 @@
       "category": "Интерфейс",
       "src": "../sfx/release-audio/attack-share.wav",
       "variant": false,
-      "gain": 0.27
+      "gain": 0.27,
+      "scene": "interface",
+      "sceneTitle": "Настройка процента атаки"
     },
     {
       "id": "crate-drop",
-      "title": "Падение ящика",
+      "title": "Появление ящика",
       "category": "Интерфейс",
       "src": "../sfx/release-audio/case-drop.ogg",
       "variant": false,
-      "gain": 0.266
+      "gain": 0.266,
+      "aliases": [
+        "Падение ящика"
+      ],
+      "scene": "interface",
+      "sceneTitle": "Появление ящика"
     },
     {
       "id": "naval-sink",
@@ -409,7 +454,9 @@
       "category": "Интерфейс",
       "src": "../sfx/build.mp3",
       "variant": false,
-      "gain": 0.367
+      "gain": 0.367,
+      "scene": "interface",
+      "sceneTitle": "Выбор места постройки"
     },
     {
       "id": "build-pop",
@@ -428,7 +475,9 @@
       "category": "Интерфейс",
       "src": "../sfx/release-audio/case-lid.ogg",
       "variant": false,
-      "gain": 0.3
+      "gain": 0.3,
+      "scene": "interface",
+      "sceneTitle": "Открытие ящика"
     },
     {
       "id": "music-menu",

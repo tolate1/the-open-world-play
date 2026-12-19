@@ -6688,3 +6688,248 @@ index a80efc7..d020dcd 100644
            }
            if (runtime?.arcadePieces && events.some(f=>f.k==="nuke" && f.arcadePiece)) {
              const impacts=events.filter(f=>f.k==="nuke" && f.arcadePiece).length;
+--- a/src/client/main.ts
++++ b/src/client/main.ts
+@@ -43,7 +43,11 @@
+ const labParams = new URLSearchParams(location.search);
+ const labScene = labParams.get("audio-lab");
+ const studioScene = labParams.get("studioScene");
+-if (/\/sound-preview\/match\.html$/.test(location.pathname) && (studioScene === "capture" || studioScene === "country" || studioScene === "country-strike" || studioScene === "shot" || studioScene === "launch" || studioScene === "boat" || studioScene === "impact" || studioScene === "build" || studioScene === "spawn" || studioScene === "sink")) {
++const studioTrackId = labParams.get("studioTrack")??"";
++if (/\/sound-preview\/match\.html$/.test(location.pathname) && studioScene === "interface") {
++  const root = document.getElementById("app")!;
++  void import("./studio-ui-examples").then(m=>m.mountStudioUiExample(root,studioTrackId));
++} else if (/\/sound-preview\/match\.html$/.test(location.pathname) && (studioScene === "capture" || studioScene === "country" || studioScene === "country-strike" || studioScene === "shot" || studioScene === "launch" || studioScene === "boat" || studioScene === "impact" || studioScene === "build" || studioScene === "spawn" || studioScene === "sink")) {
+   const root = document.getElementById("app")!;
+   void import("./sound-studio-scene").then(m=>m.mountSoundStudio(root,studioScene,labParams.get("studioTrack")??""));
+ } else if (labScene === "capture" || labScene === "country" || labScene === "country-strike" || labScene === "shot" || labScene === "launch" || labScene === "boat" || labScene === "impact") {
+--- /dev/null
++++ b/src/client/studio-ui-examples.ts
+@@ -0,0 +1,227 @@
++import { h, icon } from "./ui";
++import { crateModel } from "./crate-model";
++
++type StudioState = "ready" | "playing" | "paused" | "ended" | "stopped" | "error";
++type Cue = { src: string; gain: number; at?: number };
++const cues: Record<string,Cue> = {
++  tap:{src:"sfx/release-audio/ui-tap.ogg",gain:.35},
++  select:{src:"sfx/select.mp3",gain:.4},
++  back:{src:"sfx/back.mp3",gain:.38},
++  confirm:{src:"sfx/confirm.mp3",gain:.38},
++  error:{src:"sfx/error.mp3",gain:.394},
++  notify:{src:"sfx/notify.mp3",gain:.442*.9},
++  "hover-pop":{src:"sfx/hover-pop.wav",gain:.24},
++  "attack-share":{src:"sfx/release-audio/attack-share.wav",gain:.27},
++  build:{src:"sfx/build.mp3",gain:.367},
++  grab:{src:"sfx/release-audio/case-lid.ogg",gain:.3},
++  "crate-drop":{src:"sfx/release-audio/case-drop.ogg",gain:.266,at:.56},
++};
++
++const styles = `
++.studio-ui-example{min-height:100vh;box-sizing:border-box;display:grid;place-items:center;padding:24px 12px;color:#f5f5f7;background:#151619}
++.studio-ui-example .studio-fixture{width:min(360px,100%);box-sizing:border-box;padding:20px;display:grid;gap:14px;border:1px solid #ffffff20;border-radius:20px;background:#1e2025;align-content:center}
++.studio-ui-example h2{margin:0;font:650 clamp(20px,4vw,25px)/1.2 system-ui}
++.studio-ui-example .studio-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
++.studio-ui-example button{appearance:none;display:inline-flex;justify-content:center;align-items:center;gap:7px;min-height:44px;padding:8px 14px;border:1px solid #ffffff25;border-radius:12px;background:#292b31;color:inherit;font:600 14px/1.2 system-ui;cursor:pointer}
++.studio-ui-example button:focus-visible{outline:2px solid #eee;outline-offset:3px}
++.studio-ui-example button.primary,.studio-ui-example button[aria-pressed=true]{color:#111318;background:#f0f0f2;border-color:#f0f0f2}
++.studio-ui-example button .icon,.studio-ui-example .studio-message .icon{width:20px;height:20px;flex:none}
++.studio-ui-example .studio-message{min-height:42px;padding:8px 11px;background:#282c32;border-radius:10px;display:flex;align-items:center;gap:8px;font-size:13px}
++.studio-ui-example .studio-message[hidden]{display:none}
++.studio-ui-example .studio-case{height:112px;display:grid;place-items:center;overflow:hidden}
++.studio-ui-example .studio-case>.cargo-model{max-width:180px}
++.studio-ui-example button.studio-preview-hover,.studio-ui-example [data-preview-active=true]{border-color:#e4e6ed;background:#3a3e48}
++.studio-ui-example .studio-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;overflow:hidden}
++.studio-ui-example .studio-strip>span{display:grid;place-items:center;height:60px;border-radius:10px;background:#292c34;border:1px solid #ffffff25}
++.studio-ui-example .studio-strip>span[data-selected]{background:#424337;border-color:#adac78}
++.studio-ui-example .studio-strip .icon{width:25px;height:25px}
++@media (max-width:360px){.studio-ui-example{padding:16px 8px}.studio-ui-example .studio-fixture{padding:14px}}
++`;
++
++export function mountStudioUiExample(root: HTMLElement, trackId: string): void {
++  const cue = Object.hasOwn(cues,trackId)?cues[trackId]:undefined;
++  const post = (state:StudioState,elapsed:number,duration:number) => {
++    if (window.parent!==window) window.parent.postMessage(
++      {type:"tow-studio-scene-state",id:"interface",track:trackId,state,elapsed,duration},location.origin);
++  };
++  if(!cue){post("error",0,0);return;}
++  const at=cue.at??0;
++  let elapsed=0, duration=at+1.15, state:StudioState="ready";
++  let origin=0, raf=0, sounded=false, requested:HTMLButtonElement|undefined;
++  let lastReport=-1e9;
++  const audio=new Audio(import.meta.env.BASE_URL+cue.src);
++  audio.preload="auto";audio.volume=cue.gain;
++  const fixture=h("section",{class:"studio-fixture", "aria-label":"Пример интерфейса"});
++  const stage=h("main",{class:"studio-ui-example"},fixture);
++  root.replaceChildren(h("style",null,styles),stage);
++  const title=h("h2");
++  const controls=h("div",{class:"studio-row"});
++  const message=h("div",{class:"studio-message",role:"status",hidden:true});
++  const effect=h("div",{hidden:true});
++  fixture.append(title,effect,controls,message);
++  let visual: (phase:"reset"|"start"|"cue"|"end")=>void=()=>{};
++  let chosen=0;
++
++  function report(next?:StudioState){
++    if(next)state=next;
++    post(state,Math.max(0,elapsed),duration);
++  }
++  function updateDuration(){
++    if(!Number.isFinite(audio.duration))return;
++    duration=Math.max(.4,at+audio.duration+.13);
++    report();
++  }
++  audio.addEventListener("loadedmetadata",updateDuration,{once:true});
++  audio.addEventListener("error",()=>{cancelAnimationFrame(raf);report("error");});
++
++  function startAudio(){
++    sounded=true;
++    visual("cue");
++    // Only the catalog clip is played. Native styling is reused without installing
++    // global feedback, which would add a second click sound.
++    if (!audio.paused) audio.pause();
++    audio.currentTime=0;
++    void audio.play().catch(e=>{if(e?.name!=="AbortError"&&state==="playing"){cancelAnimationFrame(raf);report("error");}});
++  }
++  function tick(now:number){
++    if(state!=="playing")return;
++    elapsed=Math.min(duration,(now-origin)/1000);
++    if(!sounded&&elapsed>=at)startAudio();
++    if(elapsed>=duration){audio.pause();visual("end");report("ended");return;}
++    if(now-lastReport>=70){lastReport=now;report();}
++    raf=requestAnimationFrame(tick);
++  }
++  function start(){
++    cancelAnimationFrame(raf);
++    audio.pause();audio.currentTime=0;elapsed=0;sounded=false;lastReport=-1e9;
++    visual("reset");visual("start");origin=performance.now();report("playing");
++    if(!at)startAudio();
++    raf=requestAnimationFrame(tick);
++  }
++  function pause(){
++    if(state!=="playing")return;
++    elapsed=Math.min(duration,(performance.now()-origin)/1000);
++    audio.pause();cancelAnimationFrame(raf);report("paused");
++  }
++  function resume(){
++    if(state!=="paused")return;
++    origin=performance.now()-elapsed*1000;report("playing");
++    if(sounded&&!audio.ended)void audio.play().catch(()=>{});
++    raf=requestAnimationFrame(tick);
++  }
++  function stop(){
++    audio.pause();audio.currentTime=0;cancelAnimationFrame(raf);
++    elapsed=0;sounded=false;visual("reset");report("stopped");
++  }
++  function button(label:string, glyph?:string, primary=false){
++    const b=h("button",{type:"button",class:primary?"primary":undefined},glyph?icon(glyph):null,label);
++    controls.append(b);return b;
++  }
++  const main=(label:string,glyph?:string)=>{
++    const b=button(label,glyph,true);
++    b.addEventListener("click",start);
++    requested=b;
++    return b;
++  };
++  const msg=(glyph:string,text:string)=>{message.replaceChildren(icon(glyph),document.createTextNode(text));message.hidden=false;};
++
++  switch(trackId){
++    case "tap":{
++      title.textContent="Главное меню";
++      const b=main("Играть","play");
++      visual=phase=>{if(phase==="reset"){b.dataset.previewActive="false";message.hidden=true;}if(phase==="cue"){b.dataset.previewActive="true";msg("check","Режимы игры");}if(phase==="end")b.dataset.previewActive="false";};
++      break;
++    }
++    case "select":{
++      title.textContent="Режим игры";controls.classList.add("seg");
++      const a=button("Соло","user"),b=button("Онлайн","users");requested=b;chosen=1;
++      a.setAttribute("aria-pressed","true");b.setAttribute("aria-pressed","false");
++      a.addEventListener("click",()=>{chosen=0;start();});b.addEventListener("click",()=>{chosen=1;start();});
++      visual=phase=>{if(phase==="cue"){a.setAttribute("aria-pressed",String(chosen===0));b.setAttribute("aria-pressed",String(chosen===1));}};
++      break;
++    }
++    case "back":{
++      title.textContent="Настройки";
++      const b=main("Назад","back");b.classList.add("back");
++      visual=phase=>{if(phase==="reset"){title.textContent="Настройки";b.dataset.previewActive="false";}if(phase==="cue"){title.textContent="Главное меню";b.dataset.previewActive="true";}if(phase==="end")b.dataset.previewActive="false";};
++      break;
++    }
++    case "confirm":{
++      title.textContent="Подтверждение";main("Подтвердить","check");
++      visual=phase=>{if(phase==="reset")message.hidden=true;if(phase==="cue")msg("check","Готово");};
++      break;
++    }
++    case "error":{
++      title.textContent="Постройки";
++      const b=main("Построить","city");
++      visual=phase=>{if(phase==="reset"){message.hidden=true;b.removeAttribute("aria-invalid");}if(phase==="cue"){b.setAttribute("aria-invalid","true");msg("info","Не хватает золота");}};
++      break;
++    }
++    case "notify":{
++      title.textContent="Рейтинговый матч";main("Найти матч","search");
++      visual=phase=>{if(phase==="reset")message.hidden=true;if(phase==="cue")msg("play","Матч найден");};
++      break;
++    }
++    case "hover-pop":{
++      title.textContent="Постройки";controls.classList.add("quick-dock-slots");
++      const b=button("Город","city",true);requested=b;
++      b.dataset.buildFeedback="";b.dataset.quickItem="city";
++      b.addEventListener("pointerenter",e=>{if(e.pointerType==="mouse"&&state!=="playing")start();});
++      // Click is also the keyboard/touch fallback; a mouse click following
++      // pointerentry never plays an overlapping second copy.
++      b.addEventListener("click",()=>{if(state!=="playing")start();});
++      visual=phase=>{if(phase==="reset"||phase==="end")b.classList.remove("studio-preview-hover");if(phase==="cue")b.classList.add("studio-preview-hover");};
++      break;
++    }
++    case "attack-share":{
++      title.textContent="Процент атаки";
++      const values=[25,50,75],buttons=values.map(n=>button(n+"%"));
++      chosen=1;requested=buttons[1];buttons[0].setAttribute("aria-pressed","true");
++      for(const [i,b]of buttons.entries()){
++        b.dataset.attackShare="";
++        b.addEventListener("click",()=>{if(b.getAttribute("aria-pressed")==="true")return;chosen=i;start();});
++      }
++      visual=phase=>{if(phase==="cue")for(const [i,b]of buttons.entries())b.setAttribute("aria-pressed",String(i===chosen));};
++      break;
++    }
++    case "build":{
++      title.textContent="Постройки";controls.classList.add("quick-dock-slots");
++      main("Построить город","city");
++      visual=phase=>{if(phase==="reset")message.hidden=true;if(phase==="cue")msg("clock","Город строится");};
++      break;
++    }
++    case "grab":{
++      title.textContent="Ящик";effect.className="studio-case";effect.hidden=false;main("Открыть","box");
++      visual=phase=>{if(phase==="reset"||phase==="cue")effect.replaceChildren(crateModel("steel",phase==="cue"));};
++      break;
++    }
++    case "crate-drop":{
++      title.textContent="Ящик";effect.className="studio-strip";effect.hidden=false;
++      const tiles=["shield","gift","flag"].map(name=>h("span",{"aria-hidden":"true"},icon(name)));
++      effect.append(...tiles);main("Открыть","box");
++      visual=phase=>{
++        if(phase==="reset"){for(const tile of tiles)tile.removeAttribute("data-selected");message.hidden=true;}
++        if(phase==="cue"){tiles[1].setAttribute("data-selected","");msg("gift","Награда получена");}
++      };
++      break;
++    }
++  }
++  visual("reset");
++  addEventListener("message",e=>{
++    const d=e.data;
++    if(e.source!==window.parent||e.origin!==location.origin||d?.type!=="tow-studio-scene"||d?.id!=="interface"||d?.track!==trackId)return;
++    if(d.action==="stop")stop();
++    if(d.action==="pause")pause();
++    if(d.action==="play"){
++      if(state==="paused")resume();
++      else if(state!=="playing"){
++        if(trackId==="attack-share"&&requested?.getAttribute("aria-pressed")==="true"){
++          const other=controls.querySelector<HTMLButtonElement>("button:not([aria-pressed=true])");
++          other?.click();
++        }else requested?.click();
++      }
++    }
++  });
++  addEventListener("pagehide",()=>{audio.pause();cancelAnimationFrame(raf);},{once:true});
++  report("ready");
++}
